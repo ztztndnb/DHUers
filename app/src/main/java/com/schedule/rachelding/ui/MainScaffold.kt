@@ -47,6 +47,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import com.schedule.rachelding.ui.common.GlassTabBar
+import com.schedule.rachelding.ui.common.GlassBarState
+import com.schedule.rachelding.ui.common.LocalTabPressScale
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope

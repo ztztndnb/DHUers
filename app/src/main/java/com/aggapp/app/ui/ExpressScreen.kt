@@ -108,6 +108,8 @@ fun ExpressScreen(viewModel: ExpressViewModel = androidx.lifecycle.viewmodel.com
             smsPermAsked = true
             permLauncher.launch(android.Manifest.permission.READ_SMS)
         }
+    }
+
     // 点击页面空白处清除查询结果展示（结果单号已加入跟踪列表）
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     AggPage(
@@ -409,7 +411,6 @@ fun ExpressScreen(viewModel: ExpressViewModel = androidx.lifecycle.viewmodel.com
                 toast = toast,
             )
         }
-    }
     }
     }
 }
