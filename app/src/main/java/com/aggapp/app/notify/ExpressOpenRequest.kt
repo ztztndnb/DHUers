@@ -1,5 +1,9 @@
 package com.aggapp.app.notify
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
 /**
  * 「打开快递页」的跨入口请求。
  *
@@ -8,5 +12,5 @@ package com.aggapp.app.notify
  * 主界面组合起来后消费一次。
  */
 object ExpressOpenRequest {
-    var pending by androidx.compose.runtime.mutableStateOf(false)
+    var pending by mutableStateOf(false)
 }
