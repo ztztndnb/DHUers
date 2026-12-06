@@ -216,7 +216,10 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                                 singleLine = true,
                             )
                             Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                                 OutlinedTextField(
                                     value = smsCode,
                                     onValueChange = { smsCode = it },
@@ -226,7 +229,8 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                                 )
                                 Button(
                                     onClick = { vm.sendTaobaoSms(phone) },
-                                    enabled = !state.busy,
+                                    modifier = Modifier.height(56.dp),
+enabled = !state.busy,
                                 ) { Text("获取验证码") }
                             }
                             Spacer(Modifier.height(8.dp))
@@ -317,7 +321,10 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                                     singleLine = true,
                                 )
                                 Spacer(Modifier.height(8.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                                     OutlinedTextField(
                                         value = jdPin,
                                         onValueChange = { jdPin = it },
@@ -367,7 +374,10 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                                 singleLine = true,
                             )
                             Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                                 OutlinedTextField(
                                     value = smsCode,
                                     onValueChange = { smsCode = it },
@@ -378,6 +388,7 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                                 Button(
                                     onClick = { vm.sfStartCaptcha(phone) },
                                     enabled = !state.busy,
+                                    modifier = Modifier.height(56.dp),
                                 ) { Text("获取验证码") }
                             }
                             Spacer(Modifier.height(8.dp))
