@@ -171,15 +171,30 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                     }
                 }
             }
+            // 点「重新检查」要有即时反馈：文案先变「正在检查…」，最多 4 秒自动复位
+            var checkingLogin by remember { mutableStateOf(false) }
+            LaunchedEffect(checkingLogin) {
+                if (checkingLogin) {
+                    kotlinx.coroutines.delay(4000)
+                    checkingLogin = false
+                }
+            }
             Text(
-                "重新检查所有登录态",
+                if (checkingLogin) "正在检查…" else "重新检查所有登录态",
                 fontSize = 13.sp,
-                color = com.schedule.rachelding.ui.theme.cds.CdsFill.accent,
+                color = if (checkingLogin) {
+                    com.schedule.rachelding.ui.theme.cds.CdsText.muted
+                } else {
+                    com.schedule.rachelding.ui.theme.cds.CdsFill.accent
+                },
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(com.schedule.rachelding.ui.theme.cds.CdsRadius.md))
-                    .clickable { vm.refreshLoginStates(force = true) }
+                    .clickable(enabled = !checkingLogin) {
+                        checkingLogin = true
+                        vm.refreshLoginStates(force = true)
+                    }
                     .padding(vertical = 10.dp),
             )
 

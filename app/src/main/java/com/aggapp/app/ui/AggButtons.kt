@@ -16,8 +16,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -26,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.schedule.rachelding.ui.theme.cds.CdsBrand
 import com.schedule.rachelding.ui.theme.cds.CdsBorder
 import com.schedule.rachelding.ui.theme.cds.CdsFill
@@ -75,10 +79,14 @@ fun Button(
             .padding(contentPadding),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) { content() }
+        CompositionLocalProvider(
+            LocalContentColor provides if (enabled) CdsFill.onBrand else CdsText.disabled,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) { content() }
+        }
     }
 }
 
@@ -113,10 +121,14 @@ fun OutlinedButton(
             .padding(contentPadding),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) { content() }
+        CompositionLocalProvider(
+            LocalContentColor provides if (enabled) CdsText.primary else CdsText.disabled,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) { content() }
+        }
     }
 }
 
@@ -146,10 +158,17 @@ fun TextButton(
             .padding(contentPadding),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) { content() }
+        // 文字按钮多是「登出该账号 / 从剪贴板粘贴」这类兜底动作：
+        // 字号收到 13sp，别抢主操作的注意力。
+        CompositionLocalProvider(
+            LocalContentColor provides if (enabled) CdsText.secondary else CdsText.disabled,
+            LocalTextStyle provides LocalTextStyle.current.copy(fontSize = 13.sp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) { content() }
+        }
     }
 }
 
