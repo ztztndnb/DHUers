@@ -54,6 +54,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleWidgetIntent(intent)
+        // 取件码通知被点开：让主界面直接落到快递页
+        if (intent?.getBooleanExtra("open_express", false) == true) {
+            com.aggapp.app.notify.ExpressOpenRequest.pending = true
+        }
         // 自动备份：一天最多一次（只留最近 8 份）；失败静默，绝不挡主流程
         lifecycleScope.launch {
             runCatching {

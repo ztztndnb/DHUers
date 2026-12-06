@@ -38,6 +38,9 @@ object AppGraph {
 
     val context: Context get() = requireNotNull(appCtx) { "AppGraph 未初始化" }
 
+    /** 后台 Worker 可能先于任何界面跑到这里：没初始化就安静跳过。 */
+    val ready: Boolean get() = appCtx != null
+
     fun init(ctx: Context) {
         if (appCtx != null) return
         val app = ctx.applicationContext

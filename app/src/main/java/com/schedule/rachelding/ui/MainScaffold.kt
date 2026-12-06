@@ -307,6 +307,14 @@ fun MainScaffold(viewModel: MainViewModel) {
         showHomework = false
     }
 
+    // 取件码通知点开：落到快递页
+    LaunchedEffect(com.aggapp.app.notify.ExpressOpenRequest.pending) {
+        if (com.aggapp.app.notify.ExpressOpenRequest.pending) {
+            com.aggapp.app.notify.ExpressOpenRequest.pending = false
+            showExpress = true
+        }
+    }
+
     // 通知中心 / 课表长按的「直达某条作业」请求
     val pendingHomework by com.schedule.rachelding.ui.homework.HomeworkRequest.flow
         .collectAsStateWithLifecycle(initialValue = null)

@@ -47,5 +47,8 @@ object MsqBootstrap {
         com.aggapp.platform.api.NetDebug.withBody = isDebug
 
         AppGraph.init(context)
+
+        // 取件码巡检：60 分钟一次，只有新取件码才通知
+        com.aggapp.app.notify.ExpressNotifyWorker.schedule(context)
     }
 }
