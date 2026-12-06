@@ -742,12 +742,11 @@ fun MainScaffold(viewModel: MainViewModel) {
     }
 
     if (showExpress) {
-        androidx.activity.compose.BackHandler(enabled = true) { showExpress = false }
         com.schedule.rachelding.ui.common.EmilRoute(key = "express") {
             // 必须包一层 AggTheme：否则覆盖层用的是主 App 的 M3 配色，
             // 登录卡片会变成紫色系，和 CDS 不搭。
             com.aggapp.app.ui.theme.AggTheme {
-                com.aggapp.app.ui.AggScaffold()
+                com.aggapp.app.ui.AggScaffold(onExit = { showExpress = false })
             }
         }
     }

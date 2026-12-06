@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
             AggTheme {
                 SyncSystemBarIcons()
                 AppUpdateEffect()
-                AggScaffold()
+                AggScaffold(onExit = { finish() })
             }
         }
     }
@@ -73,49 +73,38 @@ private fun routeOf(id: Int): String = when (id) {
 }
 
 @Composable
-fun AggScaffold(navController: NavHostController = rememberNavController()) {
-    val backStack by navController.currentBackStackEntryAsState()
-    val current = backStack?.destination?.route ?: "express"
-    val selectedId = when (current) {
-        "idcode" -> 0
-        "mine" -> 2
-        else -> 1
-    }
+fun AggScaffold(
+    /** 关闭整个快递界面（覆盖层里由主界面接管；独立 Activity 里就是 finish） */
+    onExit: () -> Unit = {},
+    /** 默认落在哪个 tab：0 身份码 / 1 快递 / 2 我的 —— 按需求默认快递 */
+    initialTab: Int = 1,
+) {
+    var tab by remember { mutableStateOf(initialTab) }
     val backdrop = rememberLayerBackdrop()
+    val mainVm: MainViewModel = viewModel(factory = AppGraph.mainFactory())
+
+    // 三个页面下按返回都退出整个界面，而不是回上一个 tab
+    androidx.activity.compose.BackHandler(enabled = true) { onExit() }
 
     Box(Modifier.fillMaxSize().background(CdsSurface.s0)) {
-        NavHost(
-            navController = navController,
-            startDestination = "express",
-            // 内容层交给 backdrop，底栏玻璃才有东西可折射
-            modifier = Modifier.fillMaxSize().layerBackdrop(backdrop),
-            // 覆盖层入场由 EmilRoute 负责；这里只管 tab 之间切换，避免两层淡入叠在一起
-            enterTransition = { fadeIn(tween(140)) },
-            exitTransition = { fadeOut(tween(100)) },
-            popEnterTransition = { fadeIn(tween(140)) },
-            popExitTransition = { fadeOut(tween(100)) },
-        ) {
-            composable("idcode") {
-                IdCodeScreen(viewModel(factory = AppGraph.mainFactory()))
+        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+            when (tab) {
+                0 -> IdCodeScreen(mainVm)
+                2 -> MineScreen()
+                else -> ExpressScreen(
+                    onOpenPlatformCode = { platform ->
+                        // 点包裹上的平台标识 → 切到身份码并选中该平台
+                        mainVm.select(platform)
+                        tab = 0
+                    },
+                )
             }
-            composable("express") { ExpressScreen() }
-            composable("mine") { MineScreen() }
         }
 
-        // 底栏：和 SchedR 主界面同一套液态玻璃（折射 + 药丸滑动 + 边缘高光）
         GlassTabBar(
             tabs = AggTabs,
-            selectedId = selectedId,
-            onTabSelected = { id ->
-                val route = routeOf(id)
-                if (route != current) {
-                    navController.navigate(route) {
-                        popUpTo(navController.graph.startDestinationId) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                }
-            },
+            selectedId = tab,
+            onTabSelected = { tab = it },
             backdrop = backdrop,
             modifier = Modifier
                 .align(Alignment.BottomCenter)

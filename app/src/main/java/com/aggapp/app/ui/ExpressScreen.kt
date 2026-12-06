@@ -81,7 +81,11 @@ import java.util.Locale
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExpressScreen(viewModel: ExpressViewModel = androidx.lifecycle.viewmodel.compose.viewModel(factory = AppGraph.expressFactory())) {
+fun ExpressScreen(
+    /** 点包裹上的平台标识 → 切到该平台的身份码（由外层 AggScaffold 处理） */
+    onOpenPlatformCode: (com.aggapp.core.model.Platform) -> Unit = {},
+    viewModel: ExpressViewModel = androidx.lifecycle.viewmodel.compose.viewModel(factory = AppGraph.expressFactory()),
+) {
     val ui by viewModel.ui.collectAsState()
     var waybillInput by remember { mutableStateOf("") }
     var suffixInput by remember { mutableStateOf("") }
@@ -386,6 +390,7 @@ fun ExpressScreen(viewModel: ExpressViewModel = androidx.lifecycle.viewmodel.com
                                     toast("已移入已签收")
                                 },
                                 onClick = { viewModel.loadDetail(item) },
+                                onOpenPlatform = { onOpenPlatformCode(item.platform) },
                             )
                         }
                     }
@@ -590,6 +595,7 @@ private fun ExpressItemRow(
     showPickedAction: Boolean,
     onPicked: () -> Unit,
     onClick: () -> Unit,
+    onOpenPlatform: () -> Unit = {},
 ) {
     val copy = rememberCopy()
     Card(
@@ -609,8 +615,11 @@ private fun ExpressItemRow(
                 if (img != null) {
                     AsyncImage(
                         model = img,
-                        contentDescription = null,
-                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)),
+                        contentDescription = "查看${item.platform.label}身份码",
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onOpenPlatform() },
                         contentScale = ContentScale.Crop,
                     )
                 } else {
@@ -618,7 +627,8 @@ private fun ExpressItemRow(
                         Modifier
                             .size(48.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(accent.copy(alpha = 0.12f)),
+                            .background(accent.copy(alpha = 0.12f))
+                            .clickable { onOpenPlatform() },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
