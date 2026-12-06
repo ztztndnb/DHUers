@@ -295,6 +295,17 @@ fun MainScaffold(viewModel: MainViewModel) {
     var showHomework by remember { mutableStateOf(false) }
     var homeworkFocus by remember { mutableStateOf<String?>(null) }
     var homeworkAutoOpen by remember { mutableStateOf(false) }
+    var homeworkFromNotice by remember { mutableStateOf(false) }
+
+    val closeHomework: () -> Unit = {
+        if (homeworkFromNotice) {
+            com.schedule.rachelding.ui.homework.NoticeCenterResume.pending = true
+        }
+        homeworkFocus = null
+        homeworkAutoOpen = false
+        homeworkFromNotice = false
+        showHomework = false
+    }
 
     // 通知中心 / 课表长按的「直达某条作业」请求
     val pendingHomework by com.schedule.rachelding.ui.homework.HomeworkRequest.flow
@@ -303,6 +314,7 @@ fun MainScaffold(viewModel: MainViewModel) {
         val req = pendingHomework ?: return@LaunchedEffect
         homeworkFocus = req.focusKey
         homeworkAutoOpen = req.autoOpen
+        homeworkFromNotice = req.fromNoticeCenter
         showHomework = true
         com.schedule.rachelding.ui.homework.HomeworkRequest.consume()
     }
@@ -348,6 +360,7 @@ fun MainScaffold(viewModel: MainViewModel) {
             Q.HOMEWORK -> {
                 homeworkFocus = null
                 homeworkAutoOpen = false
+                homeworkFromNotice = false
                 showHomework = true
             }
             else -> if (id.startsWith(Q.FRIEND_PREFIX)) {
@@ -710,20 +723,12 @@ fun MainScaffold(viewModel: MainViewModel) {
     if (showHomework) {
         // 返回先关作答页（HomeworkHost 内部的 BackHandler），再关整个覆盖层回到原处，
         // 而不是直接退到桌面。
-        androidx.activity.compose.BackHandler(enabled = true) {
-            homeworkFocus = null
-            homeworkAutoOpen = false
-            showHomework = false
-        }
+        androidx.activity.compose.BackHandler(enabled = true) { closeHomework() }
         com.schedule.rachelding.ui.common.EmilRoute(key = "homework") {
             com.schedule.rachelding.ui.homework.HomeworkHost(
                 focusKey = homeworkFocus,
                 autoOpen = homeworkAutoOpen,
-                onBack = {
-                    homeworkFocus = null
-                    homeworkAutoOpen = false
-                    showHomework = false
-                },
+                onBack = closeHomework,
             )
         }
     }

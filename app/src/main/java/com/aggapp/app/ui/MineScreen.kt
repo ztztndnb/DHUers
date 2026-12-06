@@ -95,7 +95,7 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Column(
-                Modifier.padding(horizontal = 16.dp),
+                Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
             // ===== 顶部：5 平台登录态总览（点击展开对应登录表单）=====
@@ -105,52 +105,52 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                     val selected = expanded == p
                     val accent = com.aggapp.app.ui.theme.Brand.PlatformColor[p]
                         ?: MaterialTheme.colorScheme.primary
-                    val greenGlow = Color(0xFF34C759)
-                    val cardShape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+                    val cardShape = androidx.compose.foundation.shape.RoundedCornerShape(
+                        com.schedule.rachelding.ui.theme.cds.CdsRadius.panel,
+                    )
                     Card(
                         onClick = { expanded = p },
-                        modifier = Modifier
-                            .weight(1f)
-                            .then(
-                                if (ls?.loggedIn == true) {
-                                    // 已登录：绿色描边 + 绿色光晕
-                                    Modifier
-                                        .shadow(
-                                            6.dp, cardShape, clip = false,
-                                            ambientColor = greenGlow, spotColor = greenGlow,
-                                        )
-                                } else Modifier
-                            ),
+                        modifier = Modifier.weight(1f),
                         shape = cardShape,
                         colors = CardDefaults.cardColors(
-                            containerColor = when {
-                                selected -> MaterialTheme.colorScheme.primaryContainer
-                                ls?.loggedIn == true -> MaterialTheme.colorScheme.surface
-                                ls?.needRelogin == true -> MaterialTheme.colorScheme.errorContainer
-                                else -> MaterialTheme.colorScheme.surface
+                            containerColor = if (selected) {
+                                com.schedule.rachelding.ui.theme.cds.CdsBrand.soft
+                            } else {
+                                com.schedule.rachelding.ui.theme.cds.CdsSurface.s2
                             },
                         ),
-                        border = when {
-                            ls?.loggedIn == true ->
-                                androidx.compose.foundation.BorderStroke(1.5.dp, greenGlow)
-                            else -> null
-                        },
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (selected) {
+                                com.schedule.rachelding.ui.theme.cds.CdsBrand.border
+                            } else {
+                                com.schedule.rachelding.ui.theme.cds.CdsBorder.hairline
+                            },
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     ) {
                         Column(
-                            Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                            Modifier.fillMaxWidth().padding(vertical = 12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            // 平台品牌色圆点
-                            Box(
-                                Modifier
-                                    .width(8.dp)
-                                    .height(8.dp)
-                                    .background(accent, androidx.compose.foundation.shape.CircleShape),
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                // 平台品牌色圆点
+                                Box(
+                                    Modifier
+                                        .size(6.dp)
+                                        .background(accent, androidx.compose.foundation.shape.CircleShape),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    p.label,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = com.schedule.rachelding.ui.theme.cds.CdsText.primary,
+                                )
+                            }
                             Spacer(Modifier.height(4.dp))
-                            Text(p.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Spacer(Modifier.height(2.dp))
                             Text(
                                 when {
                                     ls == null -> "未检查"
@@ -158,28 +158,48 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                                     ls.needRelogin -> "需重登"
                                     else -> "未登录"
                                 },
-                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 11.sp,
                                 color = when {
-                                    ls?.loggedIn == true -> MaterialTheme.colorScheme.primary
-                                    ls?.needRelogin == true -> MaterialTheme.colorScheme.error
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    ls?.loggedIn == true -> com.schedule.rachelding.ui.theme.cds.CdsRole.success
+                                    ls?.needRelogin == true -> com.schedule.rachelding.ui.theme.cds.CdsRole.danger
+                                    else -> com.schedule.rachelding.ui.theme.cds.CdsText.muted
                                 },
                             )
                         }
                     }
                 }
             }
-            OutlinedButton(
-                onClick = { vm.refreshLoginStates(force = true) },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("重新检查所有登录态") }
+            Text(
+                "重新检查所有登录态",
+                fontSize = 13.sp,
+                color = com.schedule.rachelding.ui.theme.cds.CdsFill.accent,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(com.schedule.rachelding.ui.theme.cds.CdsRadius.md))
+                    .clickable { vm.refreshLoginStates(force = true) }
+                    .padding(vertical = 10.dp),
+            )
 
             // ===== 展开的平台登录表单 =====
             when (expanded) {
                 Platform.TAOBAO -> {
-                    Card(Modifier.fillMaxWidth()) {
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                            com.schedule.rachelding.ui.theme.cds.CdsRadius.panel,
+                        ),
+                        colors = CardDefaults.cardColors(
+                            containerColor = com.schedule.rachelding.ui.theme.cds.CdsSurface.s2,
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            com.schedule.rachelding.ui.theme.cds.CdsBorder.hairline,
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                    ) {
                         Column(Modifier.padding(16.dp)) {
-                            Text("淘宝（菜鸟驿站）· 短信登录", style = MaterialTheme.typography.titleMedium)
+                            Text("淘宝（菜鸟驿站）· 短信登录", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Text(
                                 "输入手机号获取短信验证码，协议直连登录",
                                 style = MaterialTheme.typography.bodySmall,
@@ -219,9 +239,22 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                 }
 
                 Platform.JD -> {
-                    Card(Modifier.fillMaxWidth()) {
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                            com.schedule.rachelding.ui.theme.cds.CdsRadius.panel,
+                        ),
+                        colors = CardDefaults.cardColors(
+                            containerColor = com.schedule.rachelding.ui.theme.cds.CdsSurface.s2,
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            com.schedule.rachelding.ui.theme.cds.CdsBorder.hairline,
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                    ) {
                         Column(Modifier.padding(16.dp)) {
-                            Text("京东 · 短信验证码登录", style = MaterialTheme.typography.titleMedium)
+                            Text("京东 · 短信验证码登录", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Text(
                                 "手机号 + 短信验证码协议直连登录（滑块验证后发码）；pt_key 有效期约 1 年",
                                 style = MaterialTheme.typography.bodySmall,
@@ -302,9 +335,22 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                 }
 
                 Platform.SF -> {
-                    Card(Modifier.fillMaxWidth()) {
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                            com.schedule.rachelding.ui.theme.cds.CdsRadius.panel,
+                        ),
+                        colors = CardDefaults.cardColors(
+                            containerColor = com.schedule.rachelding.ui.theme.cds.CdsSurface.s2,
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            com.schedule.rachelding.ui.theme.cds.CdsBorder.hairline,
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                    ) {
                         Column(Modifier.padding(16.dp)) {
-                            Text("顺丰 · 短信验证码登录", style = MaterialTheme.typography.titleMedium)
+                            Text("顺丰 · 短信验证码登录", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Text(
                                 "发码前需过极验滑块；身份码静态段一次获取、永久本地生成",
                                 style = MaterialTheme.typography.bodySmall,
@@ -377,9 +423,22 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                 }
 
                 Platform.PDD -> {
-                    Card(Modifier.fillMaxWidth()) {
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                            com.schedule.rachelding.ui.theme.cds.CdsRadius.panel,
+                        ),
+                        colors = CardDefaults.cardColors(
+                            containerColor = com.schedule.rachelding.ui.theme.cds.CdsSurface.s2,
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            com.schedule.rachelding.ui.theme.cds.CdsBorder.hairline,
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                    ) {
                         Column(Modifier.padding(16.dp)) {
-                            Text("拼多多（多多驿站）· 扫码登录", style = MaterialTheme.typography.titleMedium)
+                            Text("拼多多（多多驿站）· 扫码登录", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Text(
                                 "生成登录二维码保存到相册，拼多多 App 扫一扫相册识别（不踢 App 下线，token 约 1 年）",
                                 style = MaterialTheme.typography.bodySmall,
@@ -398,9 +457,22 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
 
                 Platform.RYLL -> {
                     var ryllCaptcha by remember { mutableStateOf("") }
-                    Card(Modifier.fillMaxWidth()) {
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                            com.schedule.rachelding.ui.theme.cds.CdsRadius.panel,
+                        ),
+                        colors = CardDefaults.cardColors(
+                            containerColor = com.schedule.rachelding.ui.theme.cds.CdsSurface.s2,
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            com.schedule.rachelding.ui.theme.cds.CdsBorder.hairline,
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                    ) {
                         Column(Modifier.padding(16.dp)) {
-                            Text("如意邻里（圆通）· 短信验证码登录", style = MaterialTheme.typography.titleMedium)
+                            Text("如意邻里（圆通）· 短信验证码登录", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             Text(
                                 "发短信需先输图形验证码；身份码为静态码，登录一次后永久本地生成",
                                 style = MaterialTheme.typography.bodySmall,
@@ -540,7 +612,9 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                 enabled = !state.busy,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
-            ) { Text("导出调试日志（操作/请求/登录态）") }
+            ) {
+                Text("导出日志", fontSize = 13.sp, maxLines = 1)
+            }
 
             // 淘宝多账号选择弹窗（手机号绑定多个淘宝账号，登录前需选择）
             if (state.tbAccounts.isNotEmpty()) {

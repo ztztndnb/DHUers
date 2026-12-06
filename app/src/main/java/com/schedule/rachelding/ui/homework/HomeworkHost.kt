@@ -58,14 +58,23 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 object HomeworkRequest {
 
-    data class Pending(val focusKey: String? = null, val autoOpen: Boolean = false)
+    data class Pending(
+        val focusKey: String? = null,
+        val autoOpen: Boolean = false,
+        /** 从通知中心长按进来的：退出时要让通知中心重新浮出来 */
+        val fromNoticeCenter: Boolean = false,
+    )
 
     private val _flow = MutableStateFlow<Pending?>(null)
     val flow: StateFlow<Pending?> = _flow.asStateFlow()
 
     /** 请求打开作业页；[autoOpen] 为真时直接进那条作业的作答页。 */
-    fun open(focusKey: String? = null, autoOpen: Boolean = false) {
-        _flow.value = Pending(focusKey, autoOpen)
+    fun open(
+        focusKey: String? = null,
+        autoOpen: Boolean = false,
+        fromNoticeCenter: Boolean = false,
+    ) {
+        _flow.value = Pending(focusKey, autoOpen, fromNoticeCenter)
     }
 
     fun consume() {
@@ -308,4 +317,15 @@ fun HomeworkHost(
                     }
                 }
             }
+}
+
+/**
+ * 通知中心恢复信号。
+ *
+ * 长按通知里的作业时，通知中心会先收起，让作业覆盖层可见；
+ * 作业覆盖层关闭时把这里置 true，课表页看到后重新把通知中心浮出来 —— 这样
+ * 「返回」回到的是通知中心，而不是主界面。
+ */
+object NoticeCenterResume {
+    var pending by androidx.compose.runtime.mutableStateOf(false)
 }

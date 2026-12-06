@@ -186,6 +186,14 @@ fun ScheduleScreen(
         onDispose { setArrangeMode(false) }
     }
     var showNoticeCenter by remember { mutableStateOf(false) }
+
+    // 从通知中心长按进作业后退出：把通知中心重新浮出来
+    LaunchedEffect(com.schedule.rachelding.ui.homework.NoticeCenterResume.pending) {
+        if (com.schedule.rachelding.ui.homework.NoticeCenterResume.pending) {
+            com.schedule.rachelding.ui.homework.NoticeCenterResume.pending = false
+            showNoticeCenter = true
+        }
+    }
     // ── 梧州调课通知
     var lessonChanges by remember {
         mutableStateOf<List<com.schedule.rachelding.data.WzzyRepository.LessonChange>>(emptyList())
@@ -573,10 +581,12 @@ fun ScheduleScreen(
                 val workId = Regex("[?&](?:workId|taskrefId)=([^&]+)")
                     .find(url)?.groupValues?.get(1).orEmpty()
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                // 通知中心保持打开：作业覆盖层盖在上面，返回时回到这里而不是主界面
+                // 先收起通知中心，作业覆盖层才能显示；退出时由 NoticeCenterResume 再浮出来
+                showNoticeCenter = false
                 com.schedule.rachelding.ui.homework.HomeworkRequest.open(
                     focusKey = workId.ifBlank { null },
                     autoOpen = true,
+                    fromNoticeCenter = true,
                 )
             },
             now = nowMillis,

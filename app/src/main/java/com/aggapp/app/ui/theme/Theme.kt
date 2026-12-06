@@ -39,6 +39,16 @@ private val CdsScheme = lightColorScheme(
     surfaceVariant = CdsSurface.s1,
     onSurfaceVariant = CdsText.secondary,
     outline = CdsText.muted,
+    // M3 1.4 的 Card / Surface 默认取 surfaceContainer*，不补这些会从 primary 派生出发紫的底
+    surfaceContainerLowest = CdsSurface.s0,
+    surfaceContainerLow = CdsSurface.s1,
+    surfaceContainer = CdsSurface.s1,
+    surfaceContainerHigh = CdsSurface.s2,
+    surfaceContainerHighest = CdsSurface.s3,
+    surfaceDim = CdsSurface.s0,
+    surfaceBright = CdsSurface.s3,
+    inverseSurface = CdsText.primary,
+    inverseOnSurface = CdsSurface.s0,
 )
 
 /** 重构后圆角体系：大卡 24dp，中卡 16dp，胶囊 full */
