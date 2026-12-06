@@ -573,7 +573,7 @@ fun ScheduleScreen(
                 val workId = Regex("[?&](?:workId|taskrefId)=([^&]+)")
                     .find(url)?.groupValues?.get(1).orEmpty()
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                showNoticeCenter = false
+                // 通知中心保持打开：作业覆盖层盖在上面，返回时回到这里而不是主界面
                 com.schedule.rachelding.ui.homework.HomeworkRequest.open(
                     focusKey = workId.ifBlank { null },
                     autoOpen = true,

@@ -89,10 +89,11 @@ fun AggScaffold(navController: NavHostController = rememberNavController()) {
             startDestination = "express",
             // 内容层交给 backdrop，底栏玻璃才有东西可折射
             modifier = Modifier.fillMaxSize().layerBackdrop(backdrop),
-            enterTransition = { fadeIn(tween(220)) },
-            exitTransition = { fadeOut(tween(160)) },
-            popEnterTransition = { fadeIn(tween(220)) },
-            popExitTransition = { fadeOut(tween(160)) },
+            // 覆盖层入场由 EmilRoute 负责；这里只管 tab 之间切换，避免两层淡入叠在一起
+            enterTransition = { fadeIn(tween(140)) },
+            exitTransition = { fadeOut(tween(100)) },
+            popEnterTransition = { fadeIn(tween(140)) },
+            popExitTransition = { fadeOut(tween(100)) },
         ) {
             composable("idcode") {
                 IdCodeScreen(viewModel(factory = AppGraph.mainFactory()))

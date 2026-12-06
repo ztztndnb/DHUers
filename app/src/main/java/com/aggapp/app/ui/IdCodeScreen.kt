@@ -30,7 +30,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -41,7 +40,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -68,6 +66,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aggapp.app.ui.theme.Brand
+import com.schedule.rachelding.ui.common.emilEnter
+import com.schedule.rachelding.ui.common.rememberEmilEnter
 import com.aggapp.core.model.Platform
 
 /** 从 Compose Context 找到宿主 Activity（全屏亮码改横屏/亮度用） */
@@ -199,11 +199,12 @@ fun IdCodeScreen(vm: MainViewModel) {
                         }
                     }
                 } else {
-                    Column(Modifier.padding(20.dp)) {
+                    Column(Modifier.fillMaxWidth()) {
                         // ===== 身份码大卡 =====
                         Card(
                             Modifier
                                 .fillMaxWidth()
+                                .emilEnter(rememberEmilEnter(1, "codecard"))
                                 .pointerInput(code.content) {
                                     detectTapGestures(
                                         onTap = { vm.refreshAll(force = true) },
@@ -254,18 +255,27 @@ fun IdCodeScreen(vm: MainViewModel) {
                                     color = Color(0xFF1A1B23),
                                 )
                                 Spacer(Modifier.height(12.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     // 倒计时徽章：局部 collect，秒跳只重组这一小块
                                     CountdownBadge(vm)
                                     Box(
                                         Modifier
-                                            .background(Color(0xFFF1F0F8), RoundedCornerShape(50))
-                                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                                            .height(28.dp)
+                                            .background(
+                                                com.schedule.rachelding.ui.theme.cds.CdsSurface.s1,
+                                                RoundedCornerShape(50),
+                                            )
+                                            .padding(horizontal = 12.dp),
+                                        contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
                                             "单击刷新 · 双击全屏",
                                             fontSize = 12.sp,
-                                            color = Color(0xFF46464F),
+                                            maxLines = 1,
+                                            color = com.schedule.rachelding.ui.theme.cds.CdsText.secondary,
                                         )
                                     }
                                 }
@@ -285,31 +295,26 @@ fun IdCodeScreen(vm: MainViewModel) {
                         Spacer(Modifier.height(16.dp))
 
                         // ===== 快捷操作行 =====
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.emilEnter(rememberEmilEnter(2, "actions")),
+                        ) {
+                            com.schedule.rachelding.ui.theme.cds.CdsButton(
+                                text = "全屏亮码",
                                 onClick = { fullscreen = true },
+                                icon = Icons.Outlined.Fullscreen,
+                                size = com.schedule.rachelding.ui.theme.cds.CdsButtonSize.LG,
+                                variant = com.schedule.rachelding.ui.theme.cds.CdsButtonVariant.Primary,
                                 modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Brand.Indigo,
-                                ),
-                            ) {
-                                Icon(Icons.Outlined.Fullscreen, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("全屏亮码")
-                            }
-                            Button(
+                            )
+                            com.schedule.rachelding.ui.theme.cds.CdsButton(
+                                text = "全部平台码",
                                 onClick = { showAllCodes = true },
+                                icon = Icons.Filled.GridView,
+                                size = com.schedule.rachelding.ui.theme.cds.CdsButtonSize.LG,
+                                variant = com.schedule.rachelding.ui.theme.cds.CdsButtonVariant.Secondary,
                                 modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Brand.Violet,
-                                ),
-                            ) {
-                                Icon(Icons.Filled.GridView, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("全部平台码")
-                            }
+                            )
                         }
                     }
                 }
@@ -476,13 +481,16 @@ private fun CountdownBadge(vm: MainViewModel) {
     sec?.let {
         Box(
             Modifier
-                .background(Color(0xFFF1F0F8), RoundedCornerShape(50))
-                .padding(horizontal = 12.dp, vertical = 5.dp),
+                .height(28.dp)
+                .background(com.schedule.rachelding.ui.theme.cds.CdsSurface.s1, RoundedCornerShape(50))
+                .padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
         ) {
             Text(
                 "服务端对齐刷新 ${it / 60}:${(it % 60).toString().padStart(2, '0')}",
                 fontSize = 12.sp,
-                color = Color(0xFF46464F),
+                maxLines = 1,
+                color = com.schedule.rachelding.ui.theme.cds.CdsText.secondary,
             )
         }
     }

@@ -708,18 +708,34 @@ fun MainScaffold(viewModel: MainViewModel) {
     }
 
     if (showHomework) {
+        // 返回先关作答页（HomeworkHost 内部的 BackHandler），再关整个覆盖层回到原处，
+        // 而不是直接退到桌面。
+        androidx.activity.compose.BackHandler(enabled = true) {
+            homeworkFocus = null
+            homeworkAutoOpen = false
+            showHomework = false
+        }
         com.schedule.rachelding.ui.common.EmilRoute(key = "homework") {
             com.schedule.rachelding.ui.homework.HomeworkHost(
                 focusKey = homeworkFocus,
                 autoOpen = homeworkAutoOpen,
-                onBack = { showHomework = false },
+                onBack = {
+                    homeworkFocus = null
+                    homeworkAutoOpen = false
+                    showHomework = false
+                },
             )
         }
     }
 
     if (showExpress) {
+        androidx.activity.compose.BackHandler(enabled = true) { showExpress = false }
         com.schedule.rachelding.ui.common.EmilRoute(key = "express") {
-            com.aggapp.app.ui.AggScaffold()
+            // 必须包一层 AggTheme：否则覆盖层用的是主 App 的 M3 配色，
+            // 登录卡片会变成紫色系，和 CDS 不搭。
+            com.aggapp.app.ui.theme.AggTheme {
+                com.aggapp.app.ui.AggScaffold()
+            }
         }
     }
 

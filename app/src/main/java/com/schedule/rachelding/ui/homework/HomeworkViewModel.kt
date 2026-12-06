@@ -90,6 +90,19 @@ class HomeworkViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun enter(focusKey: String? = null, autoOpen: Boolean = false) {
         autoOpenKey = if (autoOpen) focusKey else null
+        // 覆盖层与 Activity 共用同一个 ViewModel：每次进入都必须把上一次的作答页状态清掉。
+        // 否则从通知中心长按过某条作业后，再从常用应用进来会直接停在那条作业的作答页，
+        // 而且之后不管长按哪条通知，打开的都是上一次那一条。
+        _state.update {
+            it.copy(
+                detail = null,
+                detailLoading = false,
+                detailError = null,
+                detailErrorClosed = false,
+                message = null,
+                focusKey = focusKey,
+            )
+        }
         // 账号行：手机号来自学习通仓库，学校名由教务 baseUrl 推断
         val phone = runCatching { container.xuexitong.phone() }.getOrDefault("")
         val base = runCatching {
