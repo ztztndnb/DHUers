@@ -81,6 +81,12 @@ def configure(cookie_dir: str):
     except Exception:
         return
     _COOKIE_DIR = d
+    # 每设备 OCR token 与 cookie 放在同一目录，冷启动直接复用
+    try:
+        import captcha_ocr as _ocrmod
+        _ocrmod.set_state_path(os.path.join(d, "ocr_token.json"))
+    except Exception:
+        pass
 
 
 def cookie_dir() -> str:

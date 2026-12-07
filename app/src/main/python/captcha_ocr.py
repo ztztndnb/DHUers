@@ -31,17 +31,36 @@
 识别率参考（服务端 /stats 实测）：
     ok4_rate 75.9%   手动标注真实准确率 56.4%
 手机本地 ddddocr 实测 87.5%，更高但需要 90MB 的 onnxruntime。
+
+── 第二后端：OCR.space（2026-12-07 实测）──────────────────────────────
+
+配置 provider="ocrspace" + ocrspace_key="<自己的免费 key>" 后启用。
+不配就仍走自建 /ocr，行为与以前完全一致。
+
+实测记录（tgu 真验证码，180x60，4 位）：
+    · 共享 demo key "helloworld"：3 张里 1 张给 4 位、1 张空、
+      1 张给 5 位（长度就错）；4 倍放大后再传，直接把
+      "this demo key is for testing only" 的提示文案当成正文返回。
+      → 共享 key 只能验证链路，不能上生产。
+    · 必须自己注册 key：https://ocr.space/ocrapi/freekey
+    · 免费层额度约 25000 次/月、500 次/天，文件 ≤1MB。
+    · 通用文档 OCR 对带噪点/扭曲的验证码准确率明显低于 ddddocr，
+      建议先用自己的 key 跑 20 张样本比对，再决定是否切为主力。
 """
 import base64
 import json
+import os
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import uuid
 
 # 默认配置；App 侧可通过 configure() 覆盖
 _DEFAULT_BASE = "http://de2.nodaroo.fun:26020"
 _DEFAULT_TOKEN = "Hd0ZiypKXQ6RWyT26Ahi5PKlkIB21m9"
 _UA = "tgu-captcha-client/1.0"
+_OCRSPACE_URL = "https://api.ocr.space/parse/image"
 
 _CFG = {
     "base": _DEFAULT_BASE,
@@ -50,10 +69,14 @@ _CFG = {
     "timeout": 25,       # 单次请求超时（秒）
     "min_conf": 0.0,     # 低于此置信度视为识别失败，回落手输
     "last_error": "",
+    "provider": "selfhost",   # selfhost | ocrspace
+    "ocrspace_key": "",       # provider=ocrspace 时必填
+    "code_len": 4,            # 验证码位数，OCR.space 结果按此裁剪
 }
 
 
-def configure(base=None, token=None, enabled=None, timeout=None, min_conf=None):
+def configure(base=None, token=None, enabled=None, timeout=None, min_conf=None,
+              provider=None, ocrspace_key=None, code_len=None):
     """覆盖远程 OCR 配置。传 None 表示该项不变。"""
     if base is not None:
         _CFG["base"] = str(base).rstrip("/")
@@ -65,6 +88,12 @@ def configure(base=None, token=None, enabled=None, timeout=None, min_conf=None):
         _CFG["timeout"] = int(timeout)
     if min_conf is not None:
         _CFG["min_conf"] = float(min_conf)
+    if provider is not None:
+        _CFG["provider"] = str(provider)
+    if ocrspace_key is not None:
+        _CFG["ocrspace_key"] = str(ocrspace_key)
+    if code_len is not None:
+        _CFG["code_len"] = int(code_len)
     return dict(_CFG)
 
 
@@ -83,7 +112,7 @@ def _post(path, body, timeout, tries=3):
     payload = json.dumps(body).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
-        "X-Token": _CFG["token"],
+        "X-Token": _ensure_token(),
         "User-Agent": _UA,
     }
     last = None
@@ -104,6 +133,153 @@ def _post(path, body, timeout, tries=3):
     raise RuntimeError("OCR 服务不可用：%s" % type(last).__name__)
 
 
+
+# ── 每设备独立 token（网关 /token/issue）────────────────────────────
+_STATE_PATH = None
+_TOKEN = {"value": None, "next_try": 0.0}
+
+
+def set_state_path(path: str):
+    """由 urp_bridge.configure 注入，通常为 files/urp/ocr_token.json。"""
+    global _STATE_PATH
+    _STATE_PATH = path or None
+
+
+def _state_load() -> dict:
+    if not _STATE_PATH:
+        return {}
+    try:
+        with open(_STATE_PATH, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _state_save(d: dict):
+    if not _STATE_PATH:
+        return
+    try:
+        os.makedirs(os.path.dirname(_STATE_PATH), exist_ok=True)
+        with open(_STATE_PATH, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+    except OSError:
+        pass
+
+
+def _device_id() -> str:
+    st = _state_load()
+    dev = str(st.get("device") or "")
+    if len(dev) < 16:
+        dev = uuid.uuid4().hex
+        st["device"] = dev
+        _state_save(st)
+    return dev
+
+
+def _ensure_token() -> str:
+    """本次请求要用的 token。
+
+    优先用本机已申领的独立 token；没有就向 /token/issue 申领一次；
+    申领失败（旧服务 404 / 网络问题）回落到内置 token，并冷却 5 分钟。
+    """
+    if _TOKEN["value"]:
+        return _TOKEN["value"]
+    st = _state_load()
+    tok = str(st.get("token") or "")
+    if tok:
+        _TOKEN["value"] = tok
+        return tok
+    if time.time() < _TOKEN["next_try"]:
+        return _CFG["token"]
+    _TOKEN["next_try"] = time.time() + 300
+    try:
+        dev = _device_id()
+        body = json.dumps({"device": dev}).encode("utf-8")
+        req = urllib.request.Request(
+            _CFG["base"] + "/token/issue", data=body, method="POST",
+            headers={"Content-Type": "application/json", "User-Agent": _UA},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            obj = json.loads(resp.read().decode("utf-8", "replace"))
+        tok = str(obj.get("token") or "").strip()
+        if tok:
+            st.update({"device": dev, "token": tok})
+            _state_save(st)
+            _TOKEN["value"] = tok
+            return tok
+    except Exception as exc:
+        _CFG["last_error"] = "token 申领失败：%s" % str(exc)[:80]
+    return _CFG["token"]
+
+
+# ── OCR.space 后端 ───────────────────────────────────────────────────
+
+def _multipart(fields, file_field, filename, filedata, content_type):
+    """手写 multipart/form-data，避免依赖 requests。"""
+    boundary = "----tguocr" + uuid.uuid4().hex
+    out = bytearray()
+    for k, v in fields.items():
+        out += ("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n"
+                % (boundary, k, v)).encode("utf-8")
+    out += ("--%s\r\nContent-Disposition: form-data; name=\"%s\"; filename=\"%s\"\r\n"
+            "Content-Type: %s\r\n\r\n" % (boundary, file_field, filename, content_type)).encode("utf-8")
+    out += filedata
+    out += ("\r\n--%s--\r\n" % boundary).encode("utf-8")
+    return bytes(out), "multipart/form-data; boundary=%s" % boundary
+
+
+def _recognize_ocrspace(image_bytes) -> dict:
+    key = (_CFG.get("ocrspace_key") or "").strip()
+    if not key:
+        return {"ok": False, "guess": "", "confidence": 0.0,
+                "reason": "未配置 OCR.space key", "provider": "ocrspace"}
+
+    fields = {
+        "apikey": key,
+        "language": "eng",
+        "OCREngine": "2",      # 2 = 对单行短文本更稳；3 需付费额度
+        "scale": "true",
+        "isOverlayRequired": "false",
+        "detectOrientation": "false",
+    }
+    body, ctype = _multipart(fields, "file", "captcha.jpg", image_bytes, "image/jpeg")
+    req = urllib.request.Request(_OCRSPACE_URL, data=body, method="POST",
+                                 headers={"Content-Type": ctype, "User-Agent": _UA})
+    t0 = time.time()
+    with urllib.request.urlopen(req, timeout=_CFG["timeout"]) as resp:
+        r = json.loads(resp.read().decode("utf-8", "replace"))
+    ms = int((time.time() - t0) * 1000)
+
+    if r.get("IsErroredOnProcessing"):
+        detail = r.get("ErrorMessage") or r.get("ErrorDetails") or "OCR.space 处理失败"
+        return {"ok": False, "guess": "", "confidence": 0.0,
+                "reason": str(detail)[:200], "provider": "ocrspace"}
+
+    text = ""
+    results = r.get("ParsedResults") or []
+    if results:
+        text = str(results[0].get("ParsedText") or "")
+
+    # 只保留字母数字，过滤 OCR.space 塞进来的提示文案
+    cleaned = "".join(ch for ch in text if ch.isalnum())
+    if "testingonly" in cleaned.lower() or "freeocr" in cleaned.lower():
+        return {"ok": False, "guess": "", "confidence": 0.0,
+                "reason": "共享 demo key 返回了提示文案，请换用自己的 key",
+                "provider": "ocrspace"}
+
+    want = max(1, int(_CFG.get("code_len") or 4))
+    guess = cleaned[:want]
+    if len(guess) < want:
+        return {"ok": False, "guess": guess, "confidence": 0.0,
+                "reason": "识别结果长度不足（%d/%d）" % (len(guess), want),
+                "provider": "ocrspace"}
+
+    # OCR.space 不给逐字置信度，长度正确即视为可用
+    return {"ok": True, "guess": guess, "confidence": 1.0,
+            "reason": "", "ms": ms, "provider": "ocrspace"}
+
+
 def recognize(image_bytes) -> dict:
     """识别一张验证码图片。
 
@@ -117,6 +293,15 @@ def recognize(image_bytes) -> dict:
         return {"ok": False, "guess": "", "confidence": 0.0, "reason": "空图片"}
     if not _CFG["enabled"]:
         return {"ok": False, "guess": "", "confidence": 0.0, "reason": "远程识别已关闭"}
+
+    if _CFG.get("provider") == "ocrspace":
+        try:
+            return _recognize_ocrspace(image_bytes)
+        except Exception as exc:
+            _CFG["last_error"] = str(exc)
+            return {"ok": False, "guess": "", "confidence": 0.0,
+                    "reason": "OCR.space 请求失败：%s" % str(exc)[:160],
+                    "provider": "ocrspace"}
 
     try:
         b64 = base64.b64encode(image_bytes).decode("ascii")
@@ -152,6 +337,8 @@ def available() -> bool:
     """
     if not _CFG["enabled"]:
         return False
+    if _CFG.get("provider") == "ocrspace":
+        return bool((_CFG.get("ocrspace_key") or "").strip())
     try:
         # 传一个极小的假图，只看接口是否存在
         # 404 = 未实现；400/200 = 接口在，能接受请求
@@ -161,7 +348,7 @@ def available() -> bool:
             data=json.dumps({"image": b64}).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
-                "X-Token": _CFG["token"],
+                "X-Token": _ensure_token(),
                 "User-Agent": _UA,
             },
         )
