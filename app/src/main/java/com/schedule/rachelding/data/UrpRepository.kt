@@ -112,6 +112,16 @@ class UrpRepository(
      * 用来判断"要不要排心跳任务"：从没登录过就没必要定时去打教务，
      * 那样只会白耗流量、还可能触发风控。
      */
+    /** 用当前会话直接抓某个教务页面 HTML（供 WebView 渲染）。 */
+    suspend fun fetchHtml(url: String): String = withContext(Dispatchers.IO) {
+        runCatching {
+            ensurePython()
+            Python.getInstance().getModule("urp_bridge")
+                .callAttr("fetch_url_html", url, "")
+                .toJava(String::class.java)
+        }.getOrDefault("")
+    }
+
     /** 导出教务 cookie（JSON 数组），给 WebView 打开受保护页面用。 */
     suspend fun cookiesJson(): String = withContext(Dispatchers.IO) {
         runCatching {

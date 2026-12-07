@@ -224,8 +224,14 @@ class XuexitongWebActivity : ComponentActivity() {
         runCatching {
             webView.addJavascriptInterface(JsBridge(), "TguBridge")
         }
-        injectCookies(url)
-        webView.loadUrl(url)
+        val html = intent?.getStringExtra(EXTRA_HTML).orEmpty()
+        if (html.isNotBlank()) {
+            // 直接渲染 App 会话抓回来的 HTML，不依赖 WebView 的 cookie
+            webView.loadDataWithBaseURL(url, html, "text/html", "UTF-8", null)
+        } else {
+            injectCookies(url)
+            webView.loadUrl(url)
+        }
         lastLoadedUrl = url
 
         // 系统返回键优先让网页后退，退到底才关页面
@@ -693,11 +699,23 @@ class XuexitongWebActivity : ComponentActivity() {
     companion object {
         const val EXTRA_URL = "com.schedule.rachelding.EXTRA_WEB_URL"
         const val EXTRA_COOKIE_JSON = "com.schedule.rachelding.EXTRA_WEB_COOKIE_JSON"
+        const val EXTRA_HTML = "com.schedule.rachelding.EXTRA_WEB_HTML"
         const val EXTRA_SILENT = "com.schedule.rachelding.EXTRA_WEB_SILENT"
 
         /** 供 [XuexitongLauncher] 调用；内部打开，不再外跳浏览器 */
         fun start(context: Context, url: String) {
             runCatching { context.startActivity(intentFor(context, url)) }
+        }
+
+        /** 直接渲染抓好的 HTML（教务受保护页） */
+        fun startWithHtml(context: Context, baseUrl: String, html: String) {
+            runCatching {
+                context.startActivity(
+                    intentFor(context, baseUrl)
+                        .putExtra(EXTRA_HTML, html)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
         }
 
         /** 带自定义 cookie 打开（教务受保护页，如空闲教室） */

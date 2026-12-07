@@ -1144,6 +1144,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { container.settings.setWzzyPollEnd(value); reloadSettings() }
     }
 
+    /** 用教务会话抓页面 HTML。 */
+    suspend fun urpFetchHtml(url: String): String = runCatching { container.urp.fetchHtml(url) }.getOrDefault("")
+
     /** 给 WebView 打开教务受保护页面用的 cookie。 */
     suspend fun urpCookieJson(): String = runCatching { container.urp.cookiesJson() }.getOrDefault("[]")
 

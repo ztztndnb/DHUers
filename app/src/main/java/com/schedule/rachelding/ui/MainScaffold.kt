@@ -367,11 +367,10 @@ fun MainScaffold(viewModel: MainViewModel) {
             Q.EXPRESS -> showExpress = true
             Q.FREE_CLASSROOM -> {
                 animationScope.launch {
-                    val ck = runCatching { viewModel.urpCookieJson() }.getOrDefault("[]")
-                    com.schedule.rachelding.ui.xuexitong.XuexitongWebActivity.startWithCookies(
-                        context,
-                        "https://jwxs.tiangong.edu.cn/student/teachingResources/freeClassroom/index",
-                        ck,
+                    val u = "https://jwxs.tiangong.edu.cn/student/teachingResources/freeClassroom/index"
+                    val html = runCatching { viewModel.urpFetchHtml(u) }.getOrDefault("")
+                    com.schedule.rachelding.ui.xuexitong.XuexitongWebActivity.startWithHtml(
+                        context, u, html,
                     )
                 }
             }

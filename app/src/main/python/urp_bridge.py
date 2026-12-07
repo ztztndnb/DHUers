@@ -294,6 +294,24 @@ def heartbeat(base_url: str = ""):
     return {"alive": False, "refreshed": False, "reason": "会话已过期"}
 
 
+def fetch_url_html(url: str, base_url: str = "") -> str:
+    """用当前教务会话直接 GET 页面，返回 HTML（供 WebView 渲染，绕开 WebView cookie 注入）。"""
+    base = _norm_base(base_url)
+    sess = _new_session()
+    if not _load_cookies(sess, base):
+        return ""
+    try:
+        r = sess.get(url, timeout=25, verify=False, allow_redirects=True)
+        if r.status_code != 200:
+            return ""
+        # 被踢回登录页
+        if "/login" in (r.url or "") and "errorCode" in (r.url or ""):
+            return ""
+        return r.text or ""
+    except Exception:
+        return ""
+
+
 def cookies_json(base_url: str = "") -> str:
     """导出当前教务会话的 cookie，供 WebView 注入受保护页面（如空闲教室）。"""
     base = _norm_base(base_url)
