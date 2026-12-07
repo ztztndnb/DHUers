@@ -107,6 +107,12 @@ private const val TAB_DAY = 1
 private const val TAB_SECTION = 2
 
 private fun buildingKey(b: UrpRepository.FreeBuilding): String = b.no + "|" + b.name
+
+/** 楼内教室按楼层从低到高，同层按教室号升序 */
+private fun sortRooms(list: List<UrpRepository.FreeBuilding>): List<UrpRepository.FreeBuilding> =
+    list.map { b ->
+        b.copy(rooms = b.rooms.sortedWith(compareBy({ it.floor.toIntOrNull() ?: 0 }, { it.classroom })))
+    }
 private fun dayLabel(dayplus: Int): String = DAY_OPTIONS.firstOrNull { it.first == dayplus }?.second ?: "今天"
 private fun groupShort(r: IntRange): String = "${r.first}-${r.last}"
 
@@ -190,7 +196,7 @@ fun FreeClassroomScreen(
     fun apply(r: UrpRepository.Result<*>) {
         @Suppress("UNCHECKED_CAST")
         val list = r.items as List<UrpRepository.FreeBuilding>
-        shown = sortBySaved(list, campus.no)
+        shown = sortBySaved(sortRooms(list), campus.no)
         totalRooms = list.sumOf { it.rooms.size }
         actualCampus = r.note.ifBlank { campus.name }
         loadedOnce = true
@@ -393,7 +399,7 @@ fun FreeClassroomScreen(
             val list = raw as List<UrpRepository.FreeBuilding>
             cache["${campus.no}|$sections|$dayplus"] =
                 UrpRepository.Result(list, note = actualCampus, needsLogin = false)
-            shown = sortBySaved(list, campus.no)
+            shown = sortBySaved(sortRooms(list), campus.no)
             totalRooms = list.sumOf { it.rooms.size }
             actualCampus = campus.name
             loadedOnce = true
