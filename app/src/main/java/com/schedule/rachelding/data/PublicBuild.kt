@@ -1,12 +1,17 @@
 package com.schedule.rachelding.data
 
+import com.schedule.rachelding.BuildConfig
+
 /**
- * 公开版的构建开关。
+ * 构建形态开关。
  *
- * 「后台保持登录」在公开版里只保留 UI：开关点得动、齿轮点得开，
- * 但一律弹提示，不写设置、不排任务、不启动前台服务。
- * 私有版把 [HEARTBEAT_UI_ONLY] 改 false 即可恢复全部行为。
+ * 公开构建（默认）：后台保持登录只保留 UI，点击弹提示，不产生任何行为。
+ * 私有构建：`./gradlew assembleRelease -PprivateBuild=true` → 功能完整可用。
+ *
+ * 用构建参数而不是改代码，是为了让公开版与自用版共用同一份源码，
+ * 不产生分支分叉，也就不存在合并冲突。
  */
 object PublicBuild {
-    const val HEARTBEAT_UI_ONLY = true
+    /** true = 仅展示（公开版）；false = 功能可用（私有构建）。 */
+    val HEARTBEAT_UI_ONLY: Boolean get() = !BuildConfig.PRIVATE_BUILD
 }

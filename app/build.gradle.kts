@@ -22,6 +22,12 @@ android {
         versionCode = (project.findProperty("appVersionCode") as String?)?.toInt() ?: 1
         versionName = (project.findProperty("appVersionName") as String?) ?: "1.0"
 
+        // 私有构建开关：./gradlew assembleRelease -PprivateBuild=true
+        // 默认 false = 公开版，后台保持登录只做展示。
+        val privateBuild = (project.findProperty("privateBuild") as String?)
+            ?.toBooleanStrictOrNull() ?: false
+        buildConfigField("boolean", "PRIVATE_BUILD", privateBuild.toString())
+
         ndk {
             // debug 保留 x86_64 以便跑模拟器；release 只发 arm64-v8a 真机包。
             // 单 ABI 能省掉一整份 Python 运行时 + OpenSSL（约 20 MB）。

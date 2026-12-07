@@ -4,6 +4,15 @@ name: Build APK
 # 手机端点一次 Run workflow，约 3 分钟后在 Actions 页面下载 APK
 on:
   workflow_dispatch:
+    inputs:
+      private_build:
+        description: "私有构建：后台保持登录可用（默认 false = 仅展示）"
+        type: boolean
+        default: false
+      make_release:
+        description: "同时发布 Release（默认 false）"
+        type: boolean
+        default: false
   push:
     branches: [ main, master ]
 
@@ -110,11 +119,13 @@ jobs:
           chmod +x gradlew
           if [ "$SIGNED" = "yes" ]; then
             ./gradlew assembleRelease --no-daemon --build-cache \
-              --max-workers=4 -x lintVitalRelease --stacktrace
+              --max-workers=4 -x lintVitalRelease --stacktrace \
+              -PprivateBuild=${{ inputs.private_build }}
           else
             # fork 场景：仓库里没有密钥库，release 会是一包装不上的未签名包，
             # 所以这里改出 debug（自带调试签名，能直接安装试用）。
-            ./gradlew assembleDebug --no-daemon --build-cache --max-workers=4
+            ./gradlew assembleDebug --no-daemon --build-cache --max-workers=4 \
+              -PprivateBuild=${{ inputs.private_build }}
           fi
 
       - name: 发布 Release
@@ -124,7 +135,7 @@ jobs:
         # 发版后 App 里把「更新源」填成
         #   https://api.github.com/repos/<owner>/<repo>/releases/latest
         # 就能直接检测更新（私有仓库匿名读不到，所以现在只能手动填别的清单地址）。
-        if: github.event_name == 'workflow_dispatch' && env.SIGNED == 'yes'
+        if: inputs.make_release == true && env.SIGNED == 'yes'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.APP_VERSION }}
