@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.schedule.rachelding.data.KeepAliveGate
 import com.schedule.rachelding.data.ScoreCache
 import com.schedule.rachelding.data.ScorePollLog
 import com.schedule.rachelding.data.ScorePollStatus
@@ -282,6 +283,13 @@ internal fun ScoreSection(
     val ctx = LocalContext.current
     var showPollLog by remember { mutableStateOf(false) }
 
+    // ── 「后台保持登录」授权门禁 ──────────────────────────────────────
+    // 未开通时，开关与齿轮都只弹申请窗，开关状态不落库。
+    var gate by remember { mutableStateOf(KeepAliveGate.State()) }
+    var showGateDialog by remember { mutableStateOf(false) }
+    var showGatePage by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { gate = KeepAliveGate.status(appCtx) }
+
     // 点齿轮进入整页设置（原来是弹窗，内容一多就变成细长滚动条）
     if (showPollLog) {
         ScorePollPage(
@@ -392,7 +400,7 @@ internal fun ScoreSection(
                         .clip(CircleShape)
                         .clickable {
                             haptic()
-                            showPollLog = true
+                            if (gate.granted) showPollLog = true else showGateDialog = true
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -414,9 +422,14 @@ internal fun ScoreSection(
                 )
                 androidx.compose.material3.Switch(
                     checked = heartbeatServiceOn,
-                    onCheckedChange = {
+                    onCheckedChange = { want ->
                         haptic()
-                        onToggleHeartbeatService(it)
+                        if (gate.granted) {
+                            onToggleHeartbeatService(want)
+                        } else {
+                            // 未开通：先走申请，开关保持原状
+                            showGateDialog = true
+                        }
                     },
                     modifier = Modifier.size(width = 52.dp, height = 32.dp),
                 )
@@ -522,6 +535,27 @@ internal fun ScoreSection(
                 }
             }
         }
+    }
+
+    if (showGateDialog) {
+        KeepAliveGateDialog(
+            onCancel = { showGateDialog = false },
+            onApply = {
+                showGateDialog = false
+                showGatePage = true
+                scope.launch { gate = KeepAliveGate.apply(ctx) }
+            },
+        )
+    }
+    if (showGatePage) {
+        KeepAliveApplyPage(
+            state = gate,
+            onRefresh = { scope.launch { gate = KeepAliveGate.status(ctx) } },
+            onBack = {
+                showGatePage = false
+                scope.launch { gate = KeepAliveGate.status(ctx) }
+            },
+        )
     }
 
     if (loader.captchaVisible) {
