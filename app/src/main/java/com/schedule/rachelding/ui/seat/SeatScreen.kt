@@ -244,7 +244,7 @@ fun SeatScreen(onBack: () -> Unit) {
                 .onSuccess { p ->
                     plan = p
                     intervals = p.slots.map { SeatInterval(it.start, it.end) }
-                    picked = p.slots.firstOrNull { !it.full } ?: p.slots.firstOrNull()
+                    picked = p.slots.firstOrNull { !it.unavailable } ?: p.slots.firstOrNull()
                     pickedEnd = null
                     pickedAuto = true
                     if (p.slots.isEmpty()) error = "这天没有可预约时段（22:00 之后才放次日号）"
@@ -763,12 +763,12 @@ private fun SeatPane(
                                 .background(
                                     when {
                                         on -> com.schedule.rachelding.ui.theme.cds.CdsBrand.fill
-                                        slot.full -> com.schedule.rachelding.ui.theme.cds.alpha2
+                                        slot.unavailable -> com.schedule.rachelding.ui.theme.cds.alpha2
                                         else -> CardWhite
                                     },
                                 )
                                 .then(
-                                    if (slot.full) Modifier
+                                    if (slot.unavailable) Modifier
                                     else Modifier.seatTap { onPickSlot(slot) },
                                 ),
                             contentAlignment = Alignment.Center,
@@ -778,7 +778,7 @@ private fun SeatPane(
                                 fontSize = CdsType.caption,
                                 color = when {
                                     on -> Color.White
-                                    slot.full -> InkGray
+                                    slot.unavailable -> InkGray
                                     else -> InkMid
                                 },
                             )

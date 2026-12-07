@@ -35,9 +35,18 @@ data class SeatInterval(val start: String, val end: String) {
 }
 
 /** 一个 30 分钟格子的情况；freeSeats<=0 表示这一格已经约满 */
-data class SeatSlot(val start: String, val end: String, val freeSeats: Int) {
+data class SeatSlot(
+    val start: String,
+    val end: String,
+    val freeSeats: Int,
+    /** 落在场馆的暂停预约区间（*PauseTimes）里 */
+    val paused: Boolean = false,
+) {
     val label: String get() = "$start-$end"
     val full: Boolean get() = freeSeats <= 0
+
+    /** 约满或被暂停：置灰、不可点 */
+    val unavailable: Boolean get() = full || paused
 }
 
 /** 选座页需要的全部数据：时段切片 + 每个座位已被占用的区间 */
@@ -238,6 +247,22 @@ class SeatRepository(context: Context) {
         }
         if (startTxt.length < 5 || endTxt.length < 5) return@withContext DayPlan.EMPTY
 
+        // 暂停预约区间：seatEngineSpecialTime / commonTimeConfig 里的 <dow>PauseTimes
+        val commonTime = cfg?.get("commonTimeConfig")?.jsonObject
+        fun pausesOf(obj: JsonObject?): List<Pair<Int, Int>> {
+            val el = obj?.get("${key}PauseTimes") ?: return emptyList()
+            val arr = runCatching { el.jsonArray }.getOrNull() ?: return emptyList()
+            return arr.mapNotNull { e ->
+                val o = runCatching { e.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val ss = o["startTime"]?.jsonPrimitive?.content.orEmpty()
+                val ee = o["endTime"]?.jsonPrimitive?.content.orEmpty()
+                if (ss.length < 5 || ee.length < 5) return@mapNotNull null
+                (ss.substring(0, 2).toInt() * 60 + ss.substring(3, 5).toInt()) to
+                    (ee.substring(0, 2).toInt() * 60 + ee.substring(3, 5).toInt())
+            }
+        }
+        val pauseRanges = pausesOf(special).ifEmpty { pausesOf(commonTime) }
+
         val zone = java.time.ZoneId.of("Asia/Shanghai")
         val date = runCatching { java.time.LocalDate.parse(day) }.getOrDefault(java.time.LocalDate.now())
         fun minOf(t: String) = t.substring(0, 2).toInt() * 60 + t.substring(3, 5).toInt()
@@ -264,7 +289,8 @@ class SeatRepository(context: Context) {
                 val sMs = msAt(cur)
                 val eMs = msAt(cur + unit)
                 val busy = reserves.count { (_, list) -> list.any { (bs, be) -> bs < eMs && be > sMs } }
-                slots += SeatSlot(a, b, (capacity - busy).coerceAtLeast(0))
+                val paused = pauseRanges.any { (ps, pe) -> cur < pe && cur + unit > ps }
+                slots += SeatSlot(a, b, (capacity - busy).coerceAtLeast(0), paused)
             }
             cur += unit
         }
@@ -304,6 +330,20 @@ class SeatRepository(context: Context) {
         }
         if (startTxt.length < 5 || endTxt.length < 5) return@withContext emptyList()
         // 用服务端时间判断"过去"，手机时间偏了不会误判
+        val commonTime2 = cfg?.get("commonTimeConfig")?.jsonObject
+        fun pausesOf2(obj: JsonObject?): List<Pair<Int, Int>> {
+            val el = obj?.get("${key}PauseTimes") ?: return emptyList()
+            val arr = runCatching { el.jsonArray }.getOrNull() ?: return emptyList()
+            return arr.mapNotNull { e ->
+                val o = runCatching { e.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val ss = o["startTime"]?.jsonPrimitive?.content.orEmpty()
+                val ee = o["endTime"]?.jsonPrimitive?.content.orEmpty()
+                if (ss.length < 5 || ee.length < 5) return@mapNotNull null
+                (ss.substring(0, 2).toInt() * 60 + ss.substring(3, 5).toInt()) to
+                    (ee.substring(0, 2).toInt() * 60 + ee.substring(3, 5).toInt())
+            }
+        }
+        val pauseRanges2 = pausesOf2(special).ifEmpty { pausesOf2(commonTime2) }
         val nowMin = runCatching {
             val n = data["serverNow"]?.jsonPrimitive?.content?.toLong() ?: System.currentTimeMillis()
             val t = java.time.Instant.ofEpochMilli(n)
@@ -319,7 +359,8 @@ class SeatRepository(context: Context) {
             val b = "%02d:%02d".format((cur + unit) / 60, (cur + unit) % 60)
             // allowReserveNow<=1：可以选正在进行的时段；否则开始时间必须晚于现在
             val past = if (allowNow <= 1) cur + unit <= nowMin else cur <= nowMin
-            if (!past) out += SeatInterval(a, b)
+            val paused = pauseRanges2.any { (ps, pe) -> cur < pe && cur + unit > ps }
+            if (!past && !paused) out += SeatInterval(a, b)
             cur += unit
         }
         out
@@ -377,9 +418,9 @@ class SeatRepository(context: Context) {
             .findAll(text).map { it.groupValues[1] }.toSet()
         // 有的版本直接返回数组 ["211","212"]，再兜一层
         if (nums.isNotEmpty()) nums else
-            Regex(""""?(\d{1,4})"?""").findAll(text)
+            // 只认带引号的 1-3 位数字，避免把 13 位时间戳切碎后当座位号
+            Regex("\"(\\d{1,3})\"").findAll(text)
                 .map { it.groupValues[1] }
-                .filter { it.length in 1..4 }
                 .toSet()
     }
 
