@@ -738,6 +738,7 @@ fun MainScaffold(viewModel: MainViewModel) {
         com.schedule.rachelding.ui.common.EmilRoute(key = "free_classroom") {
             com.schedule.rachelding.ui.freeclassroom.FreeClassroomScreen(
                 urp = appContainer.urp,
+                settings = state.settings,
                 onBack = { showFreeClassroom = false },
             )
         }

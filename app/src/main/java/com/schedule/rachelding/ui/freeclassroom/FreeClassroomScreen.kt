@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.schedule.rachelding.data.UrpRepository
+import com.schedule.rachelding.data.local.AppSettings
 import com.schedule.rachelding.ui.study.CaptchaDialog
 import com.schedule.rachelding.ui.study.UrpLoader
 import com.schedule.rachelding.ui.theme.BrandGreen
@@ -62,7 +63,6 @@ import com.schedule.rachelding.ui.theme.cds.CdsRadius
 import com.schedule.rachelding.ui.theme.cds.CdsSpace
 import com.schedule.rachelding.ui.theme.cds.CdsType
 import com.schedule.rachelding.ui.theme.cds.cdsTopHighlight
-import kotlinx.coroutines.launch
 
 private data class Campus(val no: String, val name: String)
 
@@ -95,17 +95,34 @@ private fun sectionLabel(s: String): String {
  *   3. 不造轮子：筛选沿用 App 的 chip 手感，弹窗直接复用成绩/考试页的
  *      [CaptchaDialog]，会话过期 → 弹验证码 → 登录后自动重抓，完全同一套。
  *
+ * ── 学校隔离 ─────────────────────────────────────────────────────────
+ *   空闲教室接口属于天津工业大学（URP / jwxs.tiangong.edu.cn）。当前学习教务
+ *   若是梧州职业学院（金智），本页直接拦住、不发任何请求——避免用错账号去
+ *   打天大的接口、或在梧州会话上弹天大验证码。
+ *
  * 进入动效由外层 MainScaffold 的 EmilRoute 负责（与作业/快递一致），
  * 侧滑/返回键由本页 BackHandler 兜住，回上页而不退出 App。
  */
 @Composable
 fun FreeClassroomScreen(
     urp: UrpRepository?,
+    settings: AppSettings,
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val appCtx = LocalContext.current.applicationContext
     val loader = remember(urp) { UrpLoader(urp, scope, appCtx) }
+
+    // 空闲教室只服务天津工业大学（URP）。梧州/其他学校在本页直接拦住。
+    val effectiveBase = remember(settings.studyBaseUrl, settings.baseUrl) {
+        settings.studyBaseUrl.ifBlank { settings.baseUrl }
+    }
+    val isTgu = effectiveBase.contains("tiangong", ignoreCase = true)
+    val schoolName = when {
+        effectiveBase.contains("tiangong", ignoreCase = true) -> "天津工业大学"
+        effectiveBase.contains("222.217.195.24") || effectiveBase.contains("wzzy", true) -> "梧州职业学院"
+        else -> "当前学校"
+    }
 
     var campus by remember { mutableStateOf(CAMPUSES[0]) }
     var sections by remember { mutableStateOf(SECTION_GROUPS[0]) }
@@ -120,8 +137,9 @@ fun FreeClassroomScreen(
     BackHandler(enabled = true) { onBack() }
 
     // 首次进入 + 任一筛选变化 → 自动重查（走同一套 UrpLoader：探会话→验证码→抓取）
-    LaunchedEffect(campus.no, sections, dayplus, retry) {
-        if (urp == null) return@LaunchedEffect
+    // 非天大账号不触发任何请求。
+    LaunchedEffect(campus.no, sections, dayplus, retry, isTgu) {
+        if (urp == null || !isTgu) return@LaunchedEffect
         loader.loading = false
         loader.loginBusy = false
         loader.captchaVisible = false
@@ -167,7 +185,10 @@ fun FreeClassroomScreen(
             Spacer(Modifier.width(CdsSpace.xs))
             Column {
                 Text("空闲教室", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = InkDark)
-                Text("教务公共教学楼 · 实时空位", fontSize = CdsType.caption, color = InkGray)
+                Text(
+                    if (isTgu) "教务公共教学楼 · 实时空位" else "仅限天津工业大学教务",
+                    fontSize = CdsType.caption, color = InkGray,
+                )
             }
         }
 
@@ -181,18 +202,22 @@ fun FreeClassroomScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(CdsSpace.md),
         ) {
-            item(key = "filter") {
-                FilterCard(
-                    campus = campus,
-                    sections = sections,
-                    dayplus = dayplus,
-                    onCampus = { campus = it },
-                    onSection = { sections = it },
-                    onDay = { dayplus = it },
-                )
+            if (isTgu) {
+                item(key = "filter") {
+                    FilterCard(
+                        campus = campus,
+                        sections = sections,
+                        dayplus = dayplus,
+                        onCampus = { campus = it },
+                        onSection = { sections = it },
+                        onDay = { dayplus = it },
+                    )
+                }
             }
 
             when {
+                !isTgu -> item(key = "blocked") { BlockedCard(schoolName) }
+
                 loader.loading -> item(key = "loading") { LoadingHint() }
 
                 loader.error != null && buildings.isEmpty() -> item(key = "error") {
@@ -228,8 +253,8 @@ fun FreeClassroomScreen(
         }
     }
 
-    // ── 验证码：照搬成绩/考试页的 CaptchaDialog，会话过期时弹
-    if (loader.captchaVisible) {
+    // ── 验证码：照搬成绩/考试页的 CaptchaDialog，会话过期时弹（仅天大）
+    if (isTgu && loader.captchaVisible) {
         val fetch: suspend () -> UrpRepository.Result<*> = {
             urp!!.fetchFreeClassroom(campus.no, campus.name, sections, dayplus)
         }
@@ -428,5 +453,42 @@ private fun ErrorCard(message: String, onRetry: () -> Unit) {
         ) {
             Text("重试", fontSize = CdsType.bodySm, color = Color.White, fontWeight = FontWeight.Medium)
         }
+    }
+}
+
+/** 非天大账号（如梧州职业学院）进入时的拦截态：说明原因，不发起任何请求。 */
+@Composable
+private fun BlockedCard(schoolName: String) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = CdsSpace.xxl, start = CdsSpace.lg, end = CdsSpace.lg),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(56.dp)
+                .clip(RoundedCornerShape(CdsRadius.xxl))
+                .background(BrandGreenSoft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(CdsIcons.School, contentDescription = null, tint = BrandGreen, modifier = Modifier.size(28.dp))
+        }
+        Spacer(Modifier.height(CdsSpace.md))
+        Text(
+            "空闲教室仅支持天津工业大学教务",
+            fontSize = CdsType.title,
+            fontWeight = FontWeight.SemiBold,
+            color = InkDark,
+        )
+        Spacer(Modifier.height(CdsSpace.xs))
+        Text(
+            "当前学习教务是「$schoolName」。该功能读取的是天津工业大学（URP）教务，不是梧州这套金智教务。" +
+                "到「我的」把学习教务切回天大账号后再进来即可。",
+            fontSize = CdsType.bodySm,
+            lineHeight = 19.sp,
+            color = InkMid,
+            modifier = Modifier.padding(top = CdsSpace.xs),
+        )
     }
 }
