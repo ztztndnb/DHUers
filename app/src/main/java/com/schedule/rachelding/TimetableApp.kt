@@ -109,7 +109,9 @@ class TimetableApp : Application() {
         Thread {
             runCatching {
                 val s = kotlinx.coroutines.runBlocking { container.settings.first() }
-                if (s.urpHeartbeatServiceEnabled) {
+                if (!com.schedule.rachelding.data.PublicBuild.HEARTBEAT_UI_ONLY &&
+                    s.urpHeartbeatServiceEnabled
+                ) {
                     com.schedule.rachelding.data.ScorePollScheduler.ensure(this)
                     com.schedule.rachelding.data.ScorePollLog(this)
                         .info("冷启动：恢复成绩轮询排期")

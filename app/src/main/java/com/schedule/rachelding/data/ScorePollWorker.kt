@@ -49,18 +49,13 @@ class ScorePollWorker(
         val repo = app.container.urp
 
         val settings = runCatching { app.container.settings.first() }.getOrNull()
-        if (settings == null || !settings.urpHeartbeatServiceEnabled) {
-            log.info("开关已关闭，跳过本次轮询")
+        // 公开版：「后台保持登录」只保留 UI，Worker 一律不执行
+        if (PublicBuild.HEARTBEAT_UI_ONLY) {
             return Result.success()
         }
 
-        // ★ 授权门禁：没有服务端批准的设备不跑。
-        // 查询失败（网络问题/服务未上线）时放行，避免误伤已付费用户；
-        // 明确返回「未申请/待审核/已停用」才关掉开关并退出。
-        val gate = runCatching { KeepAliveGate.status(ctx) }.getOrNull()
-        if (gate != null && !gate.granted && gate.error.isBlank()) {
-            runCatching { app.container.settings.setUrpHearbeatServiceEnabled(false) }
-            log.info("未获设备授权（${gate.status}），已关闭后台保持登录")
+        if (settings == null || !settings.urpHeartbeatServiceEnabled) {
+            log.info("开关已关闭，跳过本次轮询")
             return Result.success()
         }
 

@@ -41,7 +41,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.schedule.rachelding.data.KeepAliveGate
 import com.schedule.rachelding.data.ScoreCache
 import com.schedule.rachelding.data.ScorePollLog
 import com.schedule.rachelding.data.ScorePollStatus
@@ -283,19 +282,8 @@ internal fun ScoreSection(
     val ctx = LocalContext.current
     var showPollLog by remember { mutableStateOf(false) }
 
-    // ── 「后台保持登录」授权门禁 ──────────────────────────────────────
-    // 未开通时，开关与齿轮都只弹申请窗，开关状态不落库。
-    var gate by remember { mutableStateOf(KeepAliveGate.State()) }
-    var showGateDialog by remember { mutableStateOf(false) }
-    var showGatePage by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        gate = KeepAliveGate.status(appCtx)
-        // 升级前已经开着、但没拿到授权的，进来就关掉：
-        // 门禁只挡点击是没用的，Worker 读的是 settings，不读这个界面。
-        if (!gate.granted && gate.error.isBlank() && heartbeatServiceOn) {
-            onToggleHeartbeatService(false)
-        }
-    }
+    // 公开版：「后台保持登录」只做展示，开关状态留在本地内存里，不写设置。
+    var previewOn by remember { mutableStateOf(false) }
 
     // 点齿轮进入整页设置（原来是弹窗，内容一多就变成细长滚动条）
     if (showPollLog) {
@@ -407,14 +395,14 @@ internal fun ScoreSection(
                         .clip(CircleShape)
                         .clickable {
                             haptic()
-                            if (gate.granted) showPollLog = true else showGateDialog = true
+                            previewToast(ctx)
                         },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         CdsIcons.Settings,
                         contentDescription = "轮询设置与日志",
-                        tint = if (heartbeatServiceOn) BrandGreen else InkMid,
+                        tint = if (previewOn) BrandGreen else InkMid,
                         modifier = Modifier.size(19.dp),
                     )
                 }
@@ -428,15 +416,11 @@ internal fun ScoreSection(
                     modifier = Modifier.weight(1f),
                 )
                 androidx.compose.material3.Switch(
-                    checked = heartbeatServiceOn,
-                    onCheckedChange = { want ->
+                    checked = previewOn,
+                    onCheckedChange = {
                         haptic()
-                        if (gate.granted) {
-                            onToggleHeartbeatService(want)
-                        } else {
-                            // 未开通：先走申请，开关保持原状
-                            showGateDialog = true
-                        }
+                        previewOn = it
+                        previewToast(ctx)
                     },
                     modifier = Modifier.size(width = 52.dp, height = 32.dp),
                 )
@@ -445,10 +429,10 @@ internal fun ScoreSection(
             // 说明文字独占整行：原来和开关挤在同一行，被压成两行还显得乱。
             Spacer(Modifier.height(CdsSpace.xs))
             Text(
-                if (heartbeatServiceOn)
-                    "已开启：每小时检查新成绩，有更新会通知你"
+                if (previewOn)
+                    "公开版仅展示：不会真的保持登录"
                 else
-                    "开启后每小时检查一次新成绩，发布时通知你",
+                    "公开版仅展示此开关，点击不会有实际效果",
                 fontSize = CdsType.caption,
                 lineHeight = 16.sp,
                 color = InkGray,
@@ -542,27 +526,6 @@ internal fun ScoreSection(
                 }
             }
         }
-    }
-
-    if (showGateDialog) {
-        KeepAliveGateDialog(
-            onCancel = { showGateDialog = false },
-            onApply = {
-                showGateDialog = false
-                showGatePage = true
-                scope.launch { gate = KeepAliveGate.apply(ctx) }
-            },
-        )
-    }
-    if (showGatePage) {
-        KeepAliveApplyPage(
-            state = gate,
-            onRefresh = { scope.launch { gate = KeepAliveGate.status(ctx) } },
-            onBack = {
-                showGatePage = false
-                scope.launch { gate = KeepAliveGate.status(ctx) }
-            },
-        )
     }
 
     if (loader.captchaVisible) {
@@ -1006,3 +969,13 @@ internal fun HintBlock(
     }
 }
 
+/** 公开版提示：这个开关只是展示。 */
+private fun previewToast(ctx: android.content.Context) {
+    if (com.schedule.rachelding.data.PublicBuild.HEARTBEAT_UI_ONLY) {
+        android.widget.Toast.makeText(
+            ctx,
+            "公开版仅展示，后台保持登录未启用",
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
+    }
+}
