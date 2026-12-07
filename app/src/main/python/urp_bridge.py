@@ -2146,3 +2146,40 @@ def login_auto_json(base_url: str = "", account: str = "", password: str = "",
         return _uj.dump({"ok": False, "need_manual": True,
                          "reason": "%s: %s" % (type(exc).__name__, exc),
                          "attempts": 0, "guesses": []})
+
+
+# ── 空闲教室（教务受保护页，供原生界面查询）────────────────────────────
+# 两步：① POST /freeClassroom/today 把「当前校区」写进会话；
+#      ② GET  /freeClassroom/today/{sections}?dayplus=N 取该校区该节次 JSON。
+# 校区不走 GET 参数（页面前端 data 只有 dayplus，校区靠会话），
+# 这一点与旧 WebView 方案的认知相反，实测 xqh 在 GET 上无效。
+def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: str = "",
+                         sections: str = "1,2", dayplus: int = 0):
+    """返回 JSON 字符串；会话失效抛 NEED_CAPTCHA（Kotlin 侧据此弹验证码）。"""
+    base = _norm_base(base_url)
+    sess = ensure_session(base)  # 无有效会话 -> RuntimeError("NEED_CAPTCHA")
+    section_path = (sections or "1,2").strip() or "1,2"
+    try:
+        if campus_no:
+            sess.post(
+                base + "/student/teachingResources/freeClassroom/today",
+                data={"position": str(campus_no).strip() + "_n",
+                      "xqm": (campus_name or "").strip()},
+                timeout=25, allow_redirects=True, verify=False,
+            )
+        url = (base + "/student/teachingResources/freeClassroom/today/" +
+               section_path + "?dayplus=" + str(int(dayplus)))
+        r = sess.get(url, timeout=25, verify=False, allow_redirects=True)
+        txt = r.text or ""
+        if _looks_like_login(txt):
+            raise RuntimeError("NEED_CAPTCHA")
+        if r.status_code != 200:
+            raise RuntimeError("空闲教室接口 HTTP %d" % r.status_code)
+        data = json.loads(txt)
+        if "spareroomObjList" not in data:
+            raise RuntimeError("空闲教室数据格式异常")
+        return json.dumps(data, ensure_ascii=False)
+    except RuntimeError:
+        raise
+    except Exception as e:
+        raise RuntimeError("空闲教室抓取失败：%s" % (e,))

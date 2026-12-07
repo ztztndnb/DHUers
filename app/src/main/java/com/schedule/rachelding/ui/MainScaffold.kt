@@ -330,6 +330,8 @@ fun MainScaffold(viewModel: MainViewModel) {
     var pendingFriendId by remember { mutableStateOf<String?>(null) }
     /** 座位预约（学习通）覆盖层 */
     var showSeat by remember { mutableStateOf(false) }
+    /** 空闲教室覆盖层：和座位/作业/快递同一套 EmilRoute 入场 */
+    var showFreeClassroom by remember { mutableStateOf(false) }
 
     // ── 上滑工具栏
     //
@@ -365,19 +367,7 @@ fun MainScaffold(viewModel: MainViewModel) {
             Q.POWER -> showPower = true
             Q.SEAT -> showSeat = true
             Q.EXPRESS -> showExpress = true
-            Q.FREE_CLASSROOM -> {
-                animationScope.launch {
-                    val u = "https://jwxs.tiangong.edu.cn/student/teachingResources/freeClassroom/index"
-                    // 先确保教务会话有效（失效就用保存的账号密码自动重登），再抓页面
-                    val ok = runCatching { viewModel.ensureUrpSession() }.getOrDefault(false)
-                    val html = if (ok) runCatching { viewModel.urpFetchHtml(u) }.getOrDefault("") else ""
-                    val show = if (html.isNotBlank()) html else
-                        "<html><head><meta name=viewport content='width=device-width,initial-scale=1'>" +
-                        "<style>body{font-family:system-ui;padding:40px 24px;color:#333;line-height:1.7}</style></head>" +
-                        "<body><h3>教务登录已失效</h3><p>自动重新登录没有成功。请到「我的」里重新登录教务，再回来打开空闲教室。</p></body></html>"
-                    com.schedule.rachelding.ui.xuexitong.XuexitongWebActivity.startWithHtml(context, u, show)
-                }
-            }
+            Q.FREE_CLASSROOM -> showFreeClassroom = true
             Q.HOMEWORK -> {
                 homeworkFocus = null
                 homeworkAutoOpen = false
@@ -739,6 +729,17 @@ fun MainScaffold(viewModel: MainViewModel) {
     if (showSeat) {
         com.schedule.rachelding.ui.common.EmilRoute(key = "seat") {
             com.schedule.rachelding.ui.seat.SeatScreen(onBack = { showSeat = false })
+        }
+    }
+
+    if (showFreeClassroom) {
+        // 侧滑/返回键 → 关闭覆盖层回上页，不退出 App
+        androidx.activity.compose.BackHandler(enabled = true) { showFreeClassroom = false }
+        com.schedule.rachelding.ui.common.EmilRoute(key = "free_classroom") {
+            com.schedule.rachelding.ui.freeclassroom.FreeClassroomScreen(
+                urp = appContainer.urp,
+                onBack = { showFreeClassroom = false },
+            )
         }
     }
 

@@ -85,6 +85,20 @@ class UrpRepository(
         val needsLogin: Boolean = false,
     )
 
+    /** 一间空闲教室 */
+    data class FreeRoom(
+        val classroom: String,
+        val seats: String,
+        val floor: String,
+    )
+
+    /** 一栋楼及其空闲教室 */
+    data class FreeBuilding(
+        val no: String,
+        val name: String,
+        val rooms: List<FreeRoom>,
+    )
+
     // ── 会话 ─────────────────────────────────────────────────────────────
 
     private fun ensurePython() {
@@ -676,6 +690,71 @@ class UrpRepository(
                 fetchedAt = obj.optLong("fetched_at", 0L),
             )
         }.getOrElse { Result(emptyList(), note = it.message ?: "成绩数据解析失败") }
+    }
+
+    // ── 空闲教室 ─────────────────────────────────────────────────────────
+
+    /**
+     * 查某校区、某节次、某天的空闲教室。
+     *
+     * 校区必须由 Python 侧先 POST 进会话再 GET（GET 的 xqh 参数实测无效，
+     * 页面前端只传 dayplus）。[sections] 形如 "1,2" 或 "1,2,3,4"；
+     * [dayplus] 0=今天 1=明天 2=后天。会话失效时返回 needsLogin，由 UI 弹验证码。
+     */
+    suspend fun fetchFreeClassroom(
+        campusNo: String,
+        campusName: String,
+        sections: String,
+        dayplus: Int,
+    ): Result<FreeBuilding> = withContext(Dispatchers.IO) {
+        val raw = try {
+            ensurePython()
+            Python.getInstance().getModule("urp_bridge")
+                .callAttr("free_classroom_fetch", "", campusNo, campusName, sections, dayplus)
+                .toJava(String::class.java)
+        } catch (e: Exception) {
+            val msg = e.message.orEmpty()
+            if (msg.contains("NEED_CAPTCHA")) null else throw e
+        }
+        if (raw.isNullOrBlank()) {
+            return@withContext Result(emptyList(), note = "需要登录教务系统", needsLogin = true)
+        }
+        runCatching {
+            val obj = JSONObject(raw)
+            val arr = obj.optJSONArray("spareroomObjList") ?: JSONArray()
+            val list = buildList {
+                for (i in 0 until arr.length()) {
+                    val b = arr.optJSONObject(i) ?: continue
+                    val rArr = b.optJSONArray("claroom") ?: JSONArray()
+                    val rooms = buildList {
+                        for (j in 0 until rArr.length()) {
+                            val r = rArr.optJSONObject(j) ?: continue
+                            add(
+                                FreeRoom(
+                                    classroom = r.optString("classroom").trim(),
+                                    seats = r.optString("classNumberOfSeats").trim(),
+                                    floor = r.optString("szlc").trim(),
+                                )
+                            )
+                        }
+                    }
+                    if (rooms.isNotEmpty()) {
+                        add(
+                            FreeBuilding(
+                                no = b.optString("acmcBuilding").trim(),
+                                name = b.optString("acmcBuildingName").trim(),
+                                rooms = rooms,
+                            )
+                        )
+                    }
+                }
+            }
+            Result(
+                items = list,
+                note = obj.optString("curxqm"),
+                fetchedAt = System.currentTimeMillis(),
+            )
+        }.getOrElse { Result(emptyList(), note = it.message ?: "空闲教室数据解析失败") }
     }
 
     /**
