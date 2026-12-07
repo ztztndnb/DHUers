@@ -297,6 +297,12 @@ fun SeatScreen(onBack: () -> Unit) {
             val outcome = repo.submit(r.id, p.start, (pickedEnd ?: p).end, day, num, salt)
             result = outcome.getOrElse { it.message ?: "提交失败" }
             busy = false
+            if (outcome.isSuccess) {
+                // 预约成功：立刻刷新当前预约卡片，再延迟一次确认服务端已落库
+                loadMine()
+                kotlinx.coroutines.delay(1000)
+                loadMine()
+            }
         }
     }
 
@@ -339,6 +345,8 @@ fun SeatScreen(onBack: () -> Unit) {
             onAction = { act, r ->
                 scope.launch {
                     mineMsg = repo.seatAction(act, r.id)
+                    loadMine()
+                    kotlinx.coroutines.delay(800)
                     loadMine()
                 }
             },
@@ -480,6 +488,9 @@ fun SeatScreen(onBack: () -> Unit) {
                             } else {
                                 scope.launch {
                                     if (cur != null) mineMsg = repo.seatAction(act, cur.id)
+                                    loadMine()
+                                    // 服务端状态可能有延迟，稍后再确认一次
+                                    kotlinx.coroutines.delay(800)
                                     loadMine()
                                 }
                             }
