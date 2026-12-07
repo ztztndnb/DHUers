@@ -132,12 +132,14 @@ internal class UrpLoader(
         } catch (e: Exception) {
             null
         }
-        var r = attempt()
-        if (r == null) {
-            kotlinx.coroutines.delay(300)
-            r = attempt()
+        // 登录后首次取数常因会话刚建立/TLS 抖动而失败，自动重试几次（间隔递增），不用用户手点
+        var res: UrpRepository.Result<*>? = null
+        val delays = longArrayOf(0L, 900L, 2000L)
+        for (i in delays.indices) {
+            if (delays[i] > 0) kotlinx.coroutines.delay(delays[i])
+            res = attempt()
+            if (res != null && !res.needsLogin) break
         }
-        val res = r
         if (res == null) {
             error = "读取失败，请重试"
             loading = false

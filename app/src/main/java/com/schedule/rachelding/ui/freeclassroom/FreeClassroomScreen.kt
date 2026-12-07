@@ -216,8 +216,13 @@ fun FreeClassroomScreen(
         } catch (e: Exception) {
             null
         }
-        var r = attempt()
-        if (r == null) { delay(300); r = attempt() }
+        var r: UrpRepository.Result<*>? = null
+        val delays = longArrayOf(0L, 900L, 2000L)
+        for (i in delays.indices) {
+            if (delays[i] > 0) delay(delays[i])
+            r = attempt()
+            if (r != null && !r.needsLogin) break
+        }
         when {
             r == null -> { loader.error = "读取失败，请重试"; loader.loading = false }
             r.needsLogin -> { loader.loading = false; sheetOpen = false; loader.beginLogin() }
