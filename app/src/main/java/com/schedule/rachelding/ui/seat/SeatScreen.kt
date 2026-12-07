@@ -1044,8 +1044,9 @@ private fun CurrentReserveCard(
                         CardAction("扫回座位", busy) { onAction("scanback") }
                         CardAction("退座", busy) { onAction("signlongout") }
                     }
-                    // 在座：签退（保留座位）/ 退座
+                    // 在座：暂离 / 签退（结束使用）/ 退座（释放座位）
                     1 -> {
+                        CardAction("暂离", busy) { onAction("leave") }
                         CardAction("签退", busy) { onAction("signlongback") }
                         CardAction("退座", busy) { onAction("signlongout") }
                     }

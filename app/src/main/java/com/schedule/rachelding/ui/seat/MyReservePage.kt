@@ -254,6 +254,7 @@ private fun ReserveCard(
                 "取消" to { onAction("cancel") },
             )
             1 -> listOf(
+                "暂离" to { onAction("leave") },
                 "签退" to { onAction("signlongback") },
                 "退座" to { onAction("signlongout") },
             )

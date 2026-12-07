@@ -516,8 +516,10 @@ class SeatRepository(context: Context) {
         // 真接口名（预约记录页原文）：cancel / signlongback（签退）/ signlongout（退座）
         val real = when (action) {
             "cancel" -> "cancel"
-            "signlongback", "leave" -> "signlongback"
-            "signlongout", "signback" -> "signlongout"
+            "signlongback" -> "signlongback"   // 签退（结束使用）
+            "signlongout" -> "signlongout"     // 退座（释放座位）
+            "leave" -> "leave"                 // 暂离（临时离开，保留座位）
+            "signback" -> "signlongout"        // 旧名兼容
             else -> action
         }
         val urls = listOf(
