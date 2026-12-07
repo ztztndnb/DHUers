@@ -1545,7 +1545,9 @@ class UJingViewModel(
      */
     fun startDryer(unit: DryerUnit, model: DryerModel? = null) {
         if (token.isBlank()) return
-        if (!unit.idle) {
+        // stuckBusy（服务端记占用但无订单）允许尝试下单：
+        // 机柜侧状态未复位时它其实空闲，真占用会由服务端报 1213 拦下。
+        if (!unit.idle && !unit.stuckBusy) {
             _state.update { it.copy(message = "${unit.name}正在使用中") }; return
         }
         val tag = model?.id ?: 0

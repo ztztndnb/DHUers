@@ -564,7 +564,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.UJingDryerSection(
                         .clickable(enabled = !s.dryerBusy) {
                             // 没绑机柜时，这块就是绑定入口；绑好之后才是「选设备启动」
                             if (placeholder) model.requestScan(UJingTab.Dryer)
-                            else if (unit.idle) model.loadDryerModels(unit)
+                            else if (unit.idle || unit.stuckBusy) model.loadDryerModels(unit)
                         }
                         .padding(vertical = CdsSpace.lg),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -586,7 +586,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.UJingDryerSection(
                             unit.status == -1 -> "状态未知"
                             // status=3 但 orderId=0：没人下单占用，只是状态没刷新。
                             // 不写「占用」——那会让人以为真有人在用。
-                            unit.stuckBusy -> "状态待确认"
+                            unit.stuckBusy -> "状态待确认 · 可尝试启动"
                             unit.busy -> "使用中"
                             unit.idle -> "空闲 · 点击启动"
                             else -> "不可用"
@@ -594,9 +594,9 @@ internal fun androidx.compose.foundation.layout.ColumnScope.UJingDryerSection(
                         fontSize = CdsType.caption,
                         color = when {
                             placeholder -> InkGray
-                            // 「状态待确认」只是没拿到最新值，不是故障，
-                            // 所以用比正文更淡的中性灰，不用任何警示色。
-                            unit.stuckBusy -> InkGray
+                            // 「状态待确认」是机柜侧未复位，不是真占用；
+                            // 已放开可点击尝试，所以用正文色提示可以点。
+                            unit.stuckBusy -> UJingInk
                             unit.idle -> UJingInk
                             else -> InkGray
                         },
@@ -686,9 +686,9 @@ internal fun androidx.compose.foundation.layout.ColumnScope.UJingDryerSection(
             Spacer(Modifier.height(CdsSpace.sm))
             UJingHint(
                 stuckUnits.joinToString("、") { it.name } +
-                    " 的状态暂时读不到。机柜状态靠蓝牙实时上报，" +
-                    "手机离得远时拿不到最新值，会停留在上次记录。" +
-                    "走到设备旁边点「刷新设备状态」即可更新。"
+                    " 在服务端仍记为占用，但没有对应订单 —— 这是机柜侧状态未复位，" +
+                    "不代表真有人在用。可以直接点它尝试启动；" +
+                    "若提示「运行中」，给机柜断电重启或稍后再试。"
             )
         }
     }
