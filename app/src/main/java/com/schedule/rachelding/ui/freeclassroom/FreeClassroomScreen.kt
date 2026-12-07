@@ -117,7 +117,7 @@ private fun rangeLabel(start: Int, end: Int): String {
     val r = groupsRange(start, end)
     val a = SECTION_GROUPS[r.first].first
     val b = SECTION_GROUPS[r.last].last
-    return "$a-$b节"
+    return "$a-${b}节"
 }
 
 /**
