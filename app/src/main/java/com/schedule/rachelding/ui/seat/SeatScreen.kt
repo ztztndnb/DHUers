@@ -282,6 +282,17 @@ fun SeatScreen(onBack: () -> Unit) {
         }
     }
 
+    // 从扫码 WebView 或其它页面返回前台时，重新拉一次「我的预约」，
+    // 保证扫码签到 / 回座 / 暂离这些在 WebView 里完成的操作也能即时反映到卡片上。
+    val seatLcOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(seatLcOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+            if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) loadMine()
+        }
+        seatLcOwner.lifecycle.addObserver(obs)
+        onDispose { seatLcOwner.lifecycle.removeObserver(obs) }
+    }
+
     /** 真正发出去的那一步；UI 上必须先过确认弹窗 */
     fun doSubmit() {
         val r = room ?: return
