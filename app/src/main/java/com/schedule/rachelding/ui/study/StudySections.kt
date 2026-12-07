@@ -288,7 +288,14 @@ internal fun ScoreSection(
     var gate by remember { mutableStateOf(KeepAliveGate.State()) }
     var showGateDialog by remember { mutableStateOf(false) }
     var showGatePage by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { gate = KeepAliveGate.status(appCtx) }
+    LaunchedEffect(Unit) {
+        gate = KeepAliveGate.status(appCtx)
+        // 升级前已经开着、但没拿到授权的，进来就关掉：
+        // 门禁只挡点击是没用的，Worker 读的是 settings，不读这个界面。
+        if (!gate.granted && gate.error.isBlank() && heartbeatServiceOn) {
+            onToggleHeartbeatService(false)
+        }
+    }
 
     // 点齿轮进入整页设置（原来是弹窗，内容一多就变成细长滚动条）
     if (showPollLog) {

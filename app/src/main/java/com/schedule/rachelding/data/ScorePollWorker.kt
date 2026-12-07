@@ -54,6 +54,16 @@ class ScorePollWorker(
             return Result.success()
         }
 
+        // ★ 授权门禁：没有服务端批准的设备不跑。
+        // 查询失败（网络问题/服务未上线）时放行，避免误伤已付费用户；
+        // 明确返回「未申请/待审核/已停用」才关掉开关并退出。
+        val gate = runCatching { KeepAliveGate.status(ctx) }.getOrNull()
+        if (gate != null && !gate.granted && gate.error.isBlank()) {
+            runCatching { app.container.settings.setUrpHearbeatServiceEnabled(false) }
+            log.info("未获设备授权（${gate.status}），已关闭后台保持登录")
+            return Result.success()
+        }
+
         // ★ 时段判断：不在 06:00–24:00 内就直接退出。
         //
         // 这一步放在 Worker 里而不是只靠外部调度，是因为：
