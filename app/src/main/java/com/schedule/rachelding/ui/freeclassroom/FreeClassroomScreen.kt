@@ -417,7 +417,7 @@ private fun FilterSheet(
         FilterLabel("节次（点开始，再点结束）")
         Spacer(Modifier.height(CdsSpace.xs))
         val end = if (secEnd < secStart) secStart else secEnd
-        (1..12).toList().chunked(3).forEach { row ->
+        (1..10).toList().chunked(3).forEach { row ->
             Row(
                 Modifier.fillMaxWidth().padding(bottom = CdsSpace.xs),
                 horizontalArrangement = Arrangement.spacedBy(CdsSpace.xs),
