@@ -38,6 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.schedule.rachelding.data.KeepAliveGate
 
 /**
@@ -91,6 +93,12 @@ fun KeepAliveApplyPage(
         }.getOrNull()
     }
 
+    // 必须用 Dialog 承载：本页会被嵌进外层的可滚动容器里，
+    // 直接用 Column(verticalScroll) 会被测成无限高度约束 → IllegalStateException 闪退。
+    Dialog(
+        onDismissRequest = onBack,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             Modifier
@@ -234,5 +242,6 @@ fun KeepAliveApplyPage(
             )
             Spacer(Modifier.height(24.dp))
         }
+    }
     }
 }
