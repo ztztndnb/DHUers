@@ -2169,7 +2169,6 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
     import urllib.request as _u
     import urllib.parse as _p
     base = _norm_base(base_url)
-    ensure_session(base)  # 无有效会话 -> RuntimeError("NEED_CAPTCHA")
     ctx = ssl._create_unverified_context()
     section_path = (sections or "1,2").strip() or "1,2"
 
