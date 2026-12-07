@@ -58,7 +58,7 @@ import uuid
 
 # 默认配置；App 侧可通过 configure() 覆盖
 _DEFAULT_BASE = "http://de2.nodaroo.fun:26020"
-_DEFAULT_TOKEN = "Hd0ZiypKXQ6RWyT26Ahi5PKlkIB21m9"
+_DEFAULT_TOKEN = "41ecdbeedf84b69432cbfd4f6e1f47e3"
 _UA = "tgu-captcha-client/1.0"
 _OCRSPACE_URL = "https://api.ocr.space/parse/image"
 
