@@ -58,7 +58,7 @@ import uuid
 
 # 默认配置；App 侧可通过 configure() 覆盖
 _DEFAULT_BASE = "http://de2.nodaroo.fun:26020"
-_DEFAULT_TOKEN = "41ecdbeedf84b69432cbfd4f6e1f47e3"
+_DEFAULT_TOKEN = ""   # 不再内置共享凭据，只走 /token/issue 申领
 _UA = "tgu-captcha-client/1.0"
 _OCRSPACE_URL = "https://api.ocr.space/parse/image"
 
@@ -108,11 +108,14 @@ def last_error() -> str:
 
 def _post(path, body, timeout, tries=3):
     """带重试的 JSON POST。返回 dict；失败抛异常。"""
+    tok = _ensure_token()
+    if not tok:
+        raise RuntimeError(_CFG.get("last_error") or "没有可用的 OCR 凭据")
     url = _CFG["base"] + path
     payload = json.dumps(body).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
-        "X-Token": _ensure_token(),
+        "X-Token": tok,
         "User-Agent": _UA,
     }
     last = None
@@ -208,6 +211,10 @@ def _ensure_token() -> str:
             _state_save(st)
             _TOKEN["value"] = tok
             return tok
+        if str(obj.get("status") or "") == "pending":
+            _CFG["last_error"] = "设备待管理员批准，批准后重新打开 App 即可"
+            _TOKEN["next_try"] = time.time() + 60
+            return ""
     except Exception as exc:
         _CFG["last_error"] = "token 申领失败：%s" % str(exc)[:80]
     return _CFG["token"]
