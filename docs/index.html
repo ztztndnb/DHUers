@@ -310,16 +310,16 @@ h1 { transition-delay: .05s; }
       </div>
       <h1>SchedR</h1>
       <p class="sub">课表 · 成绩 · 座位预约 · <b>洗衣饮水</b> · 宿舍电费<br>一个 App 全部搞定</p>
-      <p class="meta"><span>v2.1.68</span><span>约 30.6 MB</span><span>Android 8.0+</span></p>
+      <p class="meta"><span data-app-version>v2.1.68</span><span data-app-size>约 30.6 MB</span><span>Android 8.0+</span></p>
 
       <div class="cta">
-        <a class="btn btn-primary" href="https://gitee.com/A3238267611/SchedR/releases/download/v2.1.68/SchedR-2.1.68-release.apk">
+        <a class="btn btn-primary" data-dl-gitee href="https://gitee.com/A3238267611/SchedR/releases/download/v2.1.68/SchedR-2.1.68-release.apk">
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 3.5v11.5m0 0 4.2-4.2M12 15l-4.2-4.2M4.5 17.5v1.8a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-1.8"/>
           </svg>
           下载 APK
         </a>
-        <a class="btn btn-ghost" href="https://github.com/Alansmaolt/SchedR/releases/download/v2.1.68/SchedR-2.1.68-release.apk">
+        <a class="btn btn-ghost" data-dl-github href="https://github.com/Alansmaolt/SchedR/releases/download/v2.1.68/SchedR-2.1.68-release.apk">
           GitHub 直连
         </a>
       </div>
@@ -465,7 +465,7 @@ h1 { transition-delay: .05s; }
       <a href="https://gitee.com/A3238267611/SchedR" target="_blank" rel="noopener">源码 · Gitee</a>
       <a href="https://gitee.com/A3238267611/SchedR/releases" target="_blank" rel="noopener">Gitee 下载</a>
     </div>
-    <p class="copy">MIT License · SchedR v2.1.68</p>
+    <p class="copy">MIT License · SchedR <span data-app-version>v2.1.68</span></p>
   </footer>
 
 </div>
@@ -560,6 +560,42 @@ h1 { transition-delay: .05s; }
       stage.addEventListener("pointerleave", function () { phone.style.transform = ""; });
     }
   }
+})();
+</script>
+<script>
+/* 版本号与下载链接自动同步：优先 Gitee，其次 GitHub；取不到就保留页面里的静态值 */
+(function () {
+  var GT = "https://gitee.com/api/v5/repos/A3238267611/SchedR/releases/latest";
+  var GH = "https://api.github.com/repos/Alansmaolt/SchedR/releases/latest";
+  function each(sel, fn) { Array.prototype.forEach.call(document.querySelectorAll(sel), fn); }
+  function setVersion(v) { each("[data-app-version]", function (e) { e.textContent = "v" + v; }); }
+  function setSize(b) { if (!b) return; each("[data-app-size]", function (e) { e.textContent = "约 " + (b / 1048576).toFixed(1) + " MB"; }); }
+  function pickApk(d) {
+    var a = (d && d.assets) || [];
+    for (var i = 0; i < a.length; i++) { if (/\.apk$/i.test(a[i].name || "")) return a[i]; }
+    return null;
+  }
+  function norm(v) { return String(v || "").replace(/^v/i, ""); }
+
+  fetch(GT, { headers: { "Accept": "application/json" } })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (d) {
+      if (!d || !d.tag_name) return;
+      setVersion(norm(d.tag_name));
+      var a = pickApk(d);
+      if (a && a.browser_download_url) each("[data-dl-gitee]", function (e) { e.href = a.browser_download_url; });
+      if (a && a.size) setSize(a.size);
+    })
+    .catch(function () {})
+    .then(function () { return fetch(GH, { headers: { "Accept": "application/vnd.github+json" } }); })
+    .then(function (r) { return r && r.ok ? r.json() : null; })
+    .then(function (d) {
+      if (!d || !d.tag_name) return;
+      var a = pickApk(d);
+      if (a && a.browser_download_url) each("[data-dl-github]", function (e) { e.href = a.browser_download_url; });
+      if (a && a.size) setSize(a.size);
+    })
+    .catch(function () {});
 })();
 </script>
 </body>

@@ -113,7 +113,13 @@ class UpdateChecker(
                 version = version,
                 title = o.optString("name").ifBlank { "新版本 $version" },
                 notes = o.optString("body"),
-                pageUrl = o.optString("html_url").ifBlank { manifestUrl },
+                pageUrl = o.optString("html_url").ifBlank {
+                    // Gitee API 不返回 html_url，从 API 地址推导出发布页
+                    if (manifestUrl.contains("gitee.com/api/v5/repos/")) {
+                        manifestUrl.replace("/api/v5/repos/", "/")
+                            .removeSuffix("/releases/latest") + "/releases"
+                    } else manifestUrl
+                },
                 apkUrl = apk,
                 mirrorApkUrl = mirrorFor(apk),
                 newer = compare(version, currentVersion) > 0,

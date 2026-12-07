@@ -301,9 +301,14 @@ class SeatRepository(context: Context) {
             if (!past) {
                 val sMs = msAt(cur)
                 val eMs = msAt(cur + unit)
-                val busy = reserves.count { (_, list) -> list.any { (bs, be) -> bs < eMs && be > sMs } }
+                // 只统计「可预约座位」里的占用；isReserve==0 的座位本来就不能约，
+                // 既不算进容量，也不重复扣占用，否则「空 N 个」会虚高。
+                val busy = reserves.count { (seat, list) ->
+                    seat !in disabled && list.any { (bs, be) -> bs < eMs && be > sMs }
+                }
                 val paused = pauseRanges.any { (ps, pe) -> cur < pe && cur + unit > ps }
-                slots += SeatSlot(a, b, (capacity - busy).coerceAtLeast(0), paused)
+                val usable = (capacity - disabled.size).coerceAtLeast(0)
+                slots += SeatSlot(a, b, (usable - busy).coerceAtLeast(0), paused)
             }
             cur += unit
         }

@@ -785,6 +785,15 @@ fun MainScaffold(viewModel: MainViewModel) {
 
     // 检查更新：冷启动在后台静默查一次（12 小时内不重复），命中就弹窗
     LaunchedEffect(Unit) { viewModel.autoCheckUpdate() }
+    // 常驻后台不销毁时 LaunchedEffect 不会重跑；回到前台再查一次（12h 节流在 VM 里）
+    val lcOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lcOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+            if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) viewModel.autoCheckUpdate()
+        }
+        lcOwner.lifecycle.addObserver(obs)
+        onDispose { lcOwner.lifecycle.removeObserver(obs) }
+    }
     state.updateAvailable?.let { info ->
         com.schedule.rachelding.ui.update.UpdateDialog(
             info = info,

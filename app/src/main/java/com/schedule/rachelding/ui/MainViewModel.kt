@@ -1556,19 +1556,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val checker = com.schedule.rachelding.data.update.UpdateChecker(
                 com.schedule.rachelding.BuildConfig.VERSION_NAME,
             )
-            // 主源 + 兜底：Gitee 仓库若还没公开，raw 会 403，自动退回 GitHub Releases
-            val sources = (listOf(primary) + listOf(
-                "https://gitee.com/A3238267611/SchedR/raw/main/update.json",
+            // 多源并查、取版本最高的那个：
+            //   GitHub Release / Gitee Release 任一发布都能被发现，
+            //   静态 update.json 只作兜底，不再是唯一决定因素。
+            val sources = listOf(
+                // Gitee 优先（国内可达性好），GitHub 次之，静态清单兜底
+                "https://gitee.com/api/v5/repos/A3238267611/SchedR/releases/latest",
                 "https://api.github.com/repos/Alansmaolt/SchedR/releases/latest",
-            )).filter { it.isNotBlank() }.distinct()
-            var result = checker.check(sources.first())
-            for (src in sources.drop(1)) {
-                if (result.isSuccess) break
-                result = checker.check(src)
+                "https://gitee.com/A3238267611/SchedR/raw/main/update.json",
+                primary,
+            ).filter { it.isNotBlank() }.distinct()
+
+            var best: com.schedule.rachelding.data.update.UpdateInfo? = null
+            var lastErr: Throwable? = null
+            for (src in sources) {
+                val r = checker.check(src)
+                r.onSuccess { info ->
+                    val b = best
+                    if (b == null ||
+                        com.schedule.rachelding.data.update.UpdateChecker.compare(info.version, b.version) > 0
+                    ) {
+                        best = info
+                    }
+                }
+                r.onFailure { lastErr = it }
             }
             val now = System.currentTimeMillis()
             runCatching { container.settings.setLastUpdateCheckAt(now) }
-            result.onSuccess { info ->
+            val info = best
+            if (info != null) {
                 val skipped = _state.value.settings.skippedUpdateVersion == info.version
                 _state.update {
                     it.copy(
@@ -1582,12 +1598,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         updateHintError = false,
                     )
                 }
-            }.onFailure { e ->
+            } else {
                 _state.update {
                     it.copy(
                         updateChecking = false,
-                        // 自动检查失败就安静（断网、源没配都很常见），手动检查才报
-                        updateHint = if (manual) (e.message ?: "检查更新失败") else null,
+                        // 自动检查失败就安静，手动才报
+                        updateHint = if (manual) (lastErr?.message ?: "检查更新失败") else null,
                         updateHintError = manual,
                     )
                 }
