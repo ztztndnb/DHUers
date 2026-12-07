@@ -282,8 +282,6 @@ internal fun ScoreSection(
     val ctx = LocalContext.current
     var showPollLog by remember { mutableStateOf(false) }
 
-    // 公开版：「后台保持登录」只做展示，开关状态留在本地内存里，不写设置。
-    var previewOn by remember { mutableStateOf(false) }
 
     // 点齿轮进入整页设置（原来是弹窗，内容一多就变成细长滚动条）
     if (showPollLog) {
@@ -395,14 +393,14 @@ internal fun ScoreSection(
                         .clip(CircleShape)
                         .clickable {
                             haptic()
-                            previewToast(ctx)
+                            showPollLog = true
                         },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         CdsIcons.Settings,
                         contentDescription = "轮询设置与日志",
-                        tint = if (previewOn) BrandGreen else InkMid,
+                        tint = if (heartbeatServiceOn) BrandGreen else InkMid,
                         modifier = Modifier.size(19.dp),
                     )
                 }
@@ -416,11 +414,10 @@ internal fun ScoreSection(
                     modifier = Modifier.weight(1f),
                 )
                 androidx.compose.material3.Switch(
-                    checked = previewOn,
+                    checked = heartbeatServiceOn,
                     onCheckedChange = {
                         haptic()
-                        previewOn = it
-                        previewToast(ctx)
+                        onToggleHeartbeatService(it)
                     },
                     modifier = Modifier.size(width = 52.dp, height = 32.dp),
                 )
@@ -429,10 +426,10 @@ internal fun ScoreSection(
             // 说明文字独占整行：原来和开关挤在同一行，被压成两行还显得乱。
             Spacer(Modifier.height(CdsSpace.xs))
             Text(
-                if (previewOn)
-                    "公开版仅展示：不会真的保持登录"
+                if (heartbeatServiceOn)
+                    "已开启：每小时检查新成绩，有更新会通知你"
                 else
-                    "公开版仅展示此开关，点击不会有实际效果",
+                    "开启后每小时检查一次新成绩，发布时通知你",
                 fontSize = CdsType.caption,
                 lineHeight = 16.sp,
                 color = InkGray,
@@ -966,16 +963,5 @@ internal fun HintBlock(
         ) {
             Text(action, fontSize = CdsType.bodySm, color = Color.White, fontWeight = FontWeight.Medium)
         }
-    }
-}
-
-/** 公开版提示：这个开关只是展示。 */
-private fun previewToast(ctx: android.content.Context) {
-    if (com.schedule.rachelding.data.PublicBuild.HEARTBEAT_UI_ONLY) {
-        android.widget.Toast.makeText(
-            ctx,
-            "公开版仅展示，后台保持登录未启用",
-            android.widget.Toast.LENGTH_SHORT,
-        ).show()
     }
 }

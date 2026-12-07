@@ -49,11 +49,6 @@ class ScorePollWorker(
         val repo = app.container.urp
 
         val settings = runCatching { app.container.settings.first() }.getOrNull()
-        // 公开版：「后台保持登录」只保留 UI，Worker 一律不执行
-        if (PublicBuild.HEARTBEAT_UI_ONLY) {
-            return Result.success()
-        }
-
         if (settings == null || !settings.urpHeartbeatServiceEnabled) {
             log.info("开关已关闭，跳过本次轮询")
             return Result.success()

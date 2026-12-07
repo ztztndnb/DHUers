@@ -5,10 +5,6 @@ name: Build APK
 on:
   workflow_dispatch:
     inputs:
-      private_build:
-        description: "私有构建：后台保持登录可用（默认 false = 仅展示）"
-        type: boolean
-        default: false
       make_release:
         description: "同时发布 Release（默认 false）"
         type: boolean
@@ -119,13 +115,11 @@ jobs:
           chmod +x gradlew
           if [ "$SIGNED" = "yes" ]; then
             ./gradlew assembleRelease --no-daemon --build-cache \
-              --max-workers=4 -x lintVitalRelease --stacktrace \
-              -PprivateBuild=${{ inputs.private_build }}
+              --max-workers=4 -x lintVitalRelease --stacktrace
           else
             # fork 场景：仓库里没有密钥库，release 会是一包装不上的未签名包，
             # 所以这里改出 debug（自带调试签名，能直接安装试用）。
-            ./gradlew assembleDebug --no-daemon --build-cache --max-workers=4 \
-              -PprivateBuild=${{ inputs.private_build }}
+            ./gradlew assembleDebug --no-daemon --build-cache --max-workers=4
           fi
 
       - name: 发布 Release
