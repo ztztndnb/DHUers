@@ -368,10 +368,14 @@ fun MainScaffold(viewModel: MainViewModel) {
             Q.FREE_CLASSROOM -> {
                 animationScope.launch {
                     val u = "https://jwxs.tiangong.edu.cn/student/teachingResources/freeClassroom/index"
-                    val html = runCatching { viewModel.urpFetchHtml(u) }.getOrDefault("")
-                    com.schedule.rachelding.ui.xuexitong.XuexitongWebActivity.startWithHtml(
-                        context, u, html,
-                    )
+                    // 先确保教务会话有效（失效就用保存的账号密码自动重登），再抓页面
+                    val ok = runCatching { viewModel.ensureUrpSession() }.getOrDefault(false)
+                    val html = if (ok) runCatching { viewModel.urpFetchHtml(u) }.getOrDefault("") else ""
+                    val show = if (html.isNotBlank()) html else
+                        "<html><head><meta name=viewport content='width=device-width,initial-scale=1'>" +
+                        "<style>body{font-family:system-ui;padding:40px 24px;color:#333;line-height:1.7}</style></head>" +
+                        "<body><h3>教务登录已失效</h3><p>自动重新登录没有成功。请到「我的」里重新登录教务，再回来打开空闲教室。</p></body></html>"
+                    com.schedule.rachelding.ui.xuexitong.XuexitongWebActivity.startWithHtml(context, u, show)
                 }
             }
             Q.HOMEWORK -> {

@@ -1144,6 +1144,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { container.settings.setWzzyPollEnd(value); reloadSettings() }
     }
 
+    /** 确保教务会话可用：探活失败就用保存的账号密码自动重登。 */
+    suspend fun ensureUrpSession(): Boolean = runCatching {
+        val repo = container.urp
+        if (repo.sessionState(probe = true).alive) true
+        else repo.loginAuto().ok
+    }.getOrDefault(false)
+
     /** 用教务会话抓页面 HTML。 */
     suspend fun urpFetchHtml(url: String): String = runCatching { container.urp.fetchHtml(url) }.getOrDefault("")
 
