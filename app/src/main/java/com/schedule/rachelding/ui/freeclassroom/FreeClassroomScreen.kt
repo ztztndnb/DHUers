@@ -53,7 +53,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
@@ -585,7 +587,12 @@ private fun BuildingBlock(
     onToggle: () -> Unit,
     handleModifier: Modifier,
 ) {
-    Column(Modifier.fillMaxWidth().alpha(if (dragging) 0.92f else 1f)) {
+    Column(
+        Modifier.fillMaxWidth()
+            .animateContentSize(animationSpec = tween(220, easing = FastOutSlowInEasing))
+            .clipToBounds()
+            .alpha(if (dragging) 0.92f else 1f)
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -605,11 +612,7 @@ private fun BuildingBlock(
             Icon(CdsIcons.ChevronRight, contentDescription = if (open) "收起" else "展开", tint = InkGray,
                 modifier = Modifier.size(18.dp).alpha(if (open) 0.4f else 1f))
         }
-        AnimatedVisibility(
-            visible = open,
-            enter = fadeIn(tween(160)) + expandVertically(tween(220)),
-            exit = fadeOut(tween(120)) + shrinkVertically(tween(180)),
-        ) {
+        if (open) {
             Column {
                 Spacer(Modifier.height(CdsSpace.xs))
                 building.rooms.forEach { room ->
