@@ -23,7 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -89,19 +91,18 @@ private fun sectionLabel(s: String): String {
 /**
  * 空闲教室（原生）。
  *
- * ── 设计意图（Apple UI / HIG）────────────────────────────────────────
- *   1. 克制、分组清晰：顶部大标题 + 一张筛选卡 + 按楼栋分组的教室列表。
- *   2. 只用品牌色做唯一强调（选中 chip、楼栋图标），其余靠层级与留白。
- *   3. 不造轮子：筛选沿用 App 的 chip 手感，弹窗直接复用成绩/考试页的
- *      [CaptchaDialog]，会话过期 → 弹验证码 → 登录后自动重抓，完全同一套。
+ * ── 设计（Apple UI / HIG）────────────────────────────────────────────
+ *   顶部大标题 + 一张筛选卡 + 按楼栋折叠的分组列表。楼栋默认收起，
+ *   只显示「楼名 · N 间」，点一下展开教室行（楼层/教室/座位）。克制、清晰。
+ *
+ * ── 交互与数据 ───────────────────────────────────────────────────────
+ *   · 切换校区/日期/节次 → 直接 fetch（不再每次探针），会话仍有效时不弹验证码；
+ *     只有 fetch 明确返回 needsLogin 才弹一次 CaptchaDialog。
+ *   · 验证码登录成功写回 cookie（urp_bridge._save_cookies），与成绩/考试共享登录态。
+ *   · 楼栋列表用手风琴，默认折叠；item key 用下标唯一化，避免滑到底闪退。
  *
  * ── 学校隔离 ─────────────────────────────────────────────────────────
- *   空闲教室接口属于天津工业大学（URP / jwxs.tiangong.edu.cn）。当前学习教务
- *   若是梧州职业学院（金智），本页直接拦住、不发任何请求——避免用错账号去
- *   打天大的接口、或在梧州会话上弹天大验证码。
- *
- * 进入动效由外层 MainScaffold 的 EmilRoute 负责（与作业/快递一致），
- * 侧滑/返回键由本页 BackHandler 兜住，回上页而不退出 App。
+ *   仅天津工业大学（URP / jwxs.tiangong.edu.cn）。梧州/其他学校直接拦截、不发请求。
  */
 @Composable
 fun FreeClassroomScreen(
@@ -113,7 +114,6 @@ fun FreeClassroomScreen(
     val appCtx = LocalContext.current.applicationContext
     val loader = remember(urp) { UrpLoader(urp, scope, appCtx) }
 
-    // 空闲教室只服务天津工业大学（URP）。梧州/其他学校在本页直接拦住。
     val effectiveBase = remember(settings.studyBaseUrl, settings.baseUrl) {
         settings.studyBaseUrl.ifBlank { settings.baseUrl }
     }
@@ -132,27 +132,45 @@ fun FreeClassroomScreen(
     var buildings by remember { mutableStateOf<List<UrpRepository.FreeBuilding>>(emptyList()) }
     var loadedOnce by remember { mutableStateOf(false) }
     var totalRooms by remember { mutableIntStateOf(0) }
+    /** 后端实际返回的校区名（curxqm），表头以它为准，避免与请求参数错位 */
+    var actualCampus by remember { mutableStateOf("") }
+    /** 楼栋展开状态：默认全折叠 */
+    val expanded = remember { mutableStateMapOf<Int, Boolean>() }
 
-    // 返回：系统返回键 / 侧滑手势 == back 事件，落在关闭本覆盖层，不上抛
+    // 返回：系统返回键 / 侧滑 == back，关闭本覆盖层回上页
     BackHandler(enabled = true) { onBack() }
 
-    // 首次进入 + 任一筛选变化 → 自动重查（走同一套 UrpLoader：探会话→验证码→抓取）
-    // 非天大账号不触发任何请求。
+    fun applyResult(r: UrpRepository.Result<*>) {
+        @Suppress("UNCHECKED_CAST")
+        val list = r.items as List<UrpRepository.FreeBuilding>
+        buildings = list
+        totalRooms = list.sumOf { it.rooms.size }
+        actualCampus = r.note.ifBlank { campus.name }
+        loadedOnce = true
+        expanded.clear()
+    }
+
+    // 直接 fetch：不走 session 探针，避免「切标签又弹验证码」
     LaunchedEffect(campus.no, sections, dayplus, retry, isTgu) {
         if (urp == null || !isTgu) return@LaunchedEffect
-        loader.loading = false
-        loader.loginBusy = false
-        loader.captchaVisible = false
-        val fetch: suspend () -> UrpRepository.Result<*> =
-            { urp.fetchFreeClassroom(campus.no, campus.name, sections, dayplus) }
-        val apply: (List<*>) -> Unit = { raw ->
-            @Suppress("UNCHECKED_CAST")
-            val list = raw as List<UrpRepository.FreeBuilding>
-            buildings = list
-            totalRooms = list.sumOf { it.rooms.size }
-            loader.loadedOnce = true
+        loader.loading = true
+        loader.error = null
+        val r = runCatching { urp.fetchFreeClassroom(campus.no, campus.name, sections, dayplus) }.getOrNull()
+        when {
+            r == null -> {
+                loader.error = "读取失败，请重试"
+                loader.loading = false
+            }
+            r.needsLogin -> {
+                // 会话确实失效：弹一次验证码，登录成功后会重新 fetch
+                loader.loading = false
+                loader.beginLogin()
+            }
+            else -> {
+                applyResult(r)
+                loader.loading = false
+            }
         }
-        loader.start(fetch, apply)
     }
 
     Column(
@@ -161,7 +179,7 @@ fun FreeClassroomScreen(
             .background(appBackground())
             .statusBarsPadding(),
     ) {
-        // ── 顶栏：返回 + 大标题
+        // ── 顶栏
         Row(
             Modifier
                 .fillMaxWidth()
@@ -200,7 +218,7 @@ fun FreeClassroomScreen(
                 top = CdsSpace.sm,
                 bottom = CdsSpace.xxl,
             ),
-            verticalArrangement = Arrangement.spacedBy(CdsSpace.md),
+            verticalArrangement = Arrangement.spacedBy(CdsSpace.sm),
         ) {
             if (isTgu) {
                 item(key = "filter") {
@@ -234,18 +252,26 @@ fun FreeClassroomScreen(
                 else -> {
                     item(key = "summary") {
                         Text(
-                            "${campus.name} · ${sectionLabel(sections)} · 共 $totalRooms 间空闲",
+                            "${actualCampus.ifBlank { campus.name }} · ${sectionLabel(sections)} · 共 $totalRooms 间空闲 · 点楼栋展开",
                             fontSize = CdsType.caption,
                             color = InkGray,
-                            modifier = Modifier.padding(start = CdsSpace.xs, top = CdsSpace.xs),
+                            modifier = Modifier.padding(start = CdsSpace.xs, top = CdsSpace.xs, bottom = CdsSpace.xs),
                         )
                     }
-                    buildings.forEach { b ->
-                        item(key = "b_${b.no}_${b.name}") {
-                            BuildingHeader(name = b.name, count = b.rooms.size)
+                    buildings.forEachIndexed { bi, b ->
+                        val isOpen = expanded[bi] == true
+                        item(key = "b_$bi") {
+                            BuildingHeader(
+                                name = b.name,
+                                count = b.rooms.size,
+                                open = isOpen,
+                                onClick = { expanded[bi] = !isOpen },
+                            )
                         }
-                        items(b.rooms, key = { r -> "r_${b.no}_${b.name}_${r.classroom}" }) { room ->
-                            RoomRow(room)
+                        if (isOpen) {
+                            itemsIndexed(b.rooms, key = { ri, _ -> "r_${bi}_$ri" }) { _, room ->
+                                RoomRow(room)
+                            }
                         }
                     }
                 }
@@ -253,17 +279,18 @@ fun FreeClassroomScreen(
         }
     }
 
-    // ── 验证码：照搬成绩/考试页的 CaptchaDialog，会话过期时弹（仅天大）
+    // ── 验证码：复用成绩/考试页的 CaptchaDialog，会话失效时弹（仅天大）
     if (isTgu && loader.captchaVisible) {
-        val fetch: suspend () -> UrpRepository.Result<*> = {
-            urp!!.fetchFreeClassroom(campus.no, campus.name, sections, dayplus)
-        }
+        val fetch: suspend () -> UrpRepository.Result<*> =
+            { urp!!.fetchFreeClassroom(campus.no, campus.name, sections, dayplus) }
         val apply: (List<*>) -> Unit = { raw ->
             @Suppress("UNCHECKED_CAST")
             val list = raw as List<UrpRepository.FreeBuilding>
             buildings = list
             totalRooms = list.sumOf { it.rooms.size }
-            loader.loadedOnce = true
+            actualCampus = campus.name
+            loadedOnce = true
+            expanded.clear()
         }
         CaptchaDialog(
             image = loader.captchaImage,
@@ -361,16 +388,28 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun BuildingHeader(name: String, count: Int) {
+private fun BuildingHeader(name: String, count: Int, open: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = CdsSpace.xs, top = CdsSpace.sm, bottom = 2.dp),
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(CdsRadius.xl))
+            .background(CardWhite)
+            .clickable { onClick() }
+            .padding(horizontal = CdsSpace.lg, vertical = CdsSpace.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(CdsIcons.Apartment, contentDescription = null, tint = BrandGreen, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(CdsSpace.xs))
-        Text(name, fontSize = CdsType.titleLg, fontWeight = FontWeight.SemiBold, color = InkDark)
+        Spacer(Modifier.width(CdsSpace.sm))
+        Text(name, fontSize = CdsType.title, fontWeight = FontWeight.SemiBold, color = InkDark)
         Spacer(Modifier.weight(1f))
         Text("$count 间", fontSize = CdsType.caption, color = InkGray)
+        Spacer(Modifier.width(CdsSpace.xs))
+        Icon(
+            CdsIcons.ChevronRight,
+            contentDescription = if (open) "收起" else "展开",
+            tint = InkGray,
+            modifier = Modifier.size(18.dp).rotate(if (open) 90f else 0f),
+        )
     }
 }
 
@@ -379,22 +418,22 @@ private fun RoomRow(room: UrpRepository.FreeRoom) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(CdsRadius.xl))
+            .clip(RoundedCornerShape(CdsRadius.lg))
             .background(CardWhite)
-            .border(0.5.dp, CdsBorder.hairline, RoundedCornerShape(CdsRadius.xl))
-            .padding(horizontal = CdsSpace.lg, vertical = CdsSpace.md),
+            .border(0.5.dp, CdsBorder.hairline, RoundedCornerShape(CdsRadius.lg))
+            .padding(horizontal = CdsSpace.lg, vertical = CdsSpace.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .size(40.dp)
+                .size(36.dp)
                 .clip(RoundedCornerShape(CdsRadius.md))
                 .background(BrandGreenSoft),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 if (room.floor.isNotBlank()) "${room.floor}F" else "—",
-                fontSize = CdsType.label,
+                fontSize = CdsType.caption,
                 fontWeight = FontWeight.SemiBold,
                 color = BrandGreen,
             )
@@ -404,7 +443,7 @@ private fun RoomRow(room: UrpRepository.FreeRoom) {
             Text(room.classroom, fontSize = CdsType.title, fontWeight = FontWeight.Medium, color = InkDark)
             Text("${room.seats} 座", fontSize = CdsType.caption, color = InkGray)
         }
-        Icon(CdsIcons.EventSeat, contentDescription = null, tint = InkGray, modifier = Modifier.size(18.dp))
+        Icon(CdsIcons.EventSeat, contentDescription = null, tint = InkGray, modifier = Modifier.size(16.dp))
     }
 }
 

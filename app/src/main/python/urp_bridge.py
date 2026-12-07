@@ -2155,18 +2155,47 @@ def login_auto_json(base_url: str = "", account: str = "", password: str = "",
 # 这一点与旧 WebView 方案的认知相反，实测 xqh 在 GET 上无效。
 def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: str = "",
                          sections: str = "1,2", dayplus: int = 0):
-    """返回 JSON 字符串；会话失效抛 NEED_CAPTCHA（Kotlin 侧据此弹验证码）。"""
+    """返回 JSON 字符串；会话失效抛 NEED_CAPTCHA（Kotlin 侧据此弹验证码）。
+
+    ★ 为什么 POST 用标准库 urllib 而不是 sess.post：
+      vendor 的 requests.py 里 .post(data=dict) 没有把表单正确送出，
+      POST /today 实际未生效 → 校区永远停在默认东区（机械学院楼），
+      表现为「不管选哪个区都显示机械学院楼、找不到第一/第二公共教学楼」。
+      这里用 urllib 发 POST（实测四校区切换正确），并解析 Set-Cookie 回写
+      会话后再用请求会话 GET，最后 _save_cookies 落盘，保证登录态跨功能共享。
+    """
+    import ssl
+    import urllib.request as _u
+    import urllib.parse as _p
     base = _norm_base(base_url)
     sess = ensure_session(base)  # 无有效会话 -> RuntimeError("NEED_CAPTCHA")
+    ctx = ssl._create_unverified_context()
     section_path = (sections or "1,2").strip() or "1,2"
     try:
         if campus_no:
-            sess.post(
+            cookie = "; ".join("%s=%s" % (c.name, c.value) for c in sess.cookies)
+            data = _p.urlencode({
+                "position": str(campus_no).strip() + "_n",
+                "xqm": (campus_name or "").strip(),
+            }).encode()
+            req = _u.Request(
                 base + "/student/teachingResources/freeClassroom/today",
-                data={"position": str(campus_no).strip() + "_n",
-                      "xqm": (campus_name or "").strip()},
-                timeout=25, allow_redirects=True, verify=False,
+                data=data,
+                headers={"User-Agent": UA, "Cookie": cookie,
+                         "Referer": base + "/student/teachingResources/freeClassroom/index",
+                         "Content-Type": "application/x-www-form-urlencoded"},
+                method="POST",
             )
+            presp = _u.urlopen(req, timeout=25, context=ctx)
+            # 把 POST 可能轮换的 JSESSIONID/route 回写进会话，否则后续 GET 会话错配
+            for sc in (presp.headers.get_all("Set-Cookie") or []):
+                try:
+                    first = sc.split(";")[0]
+                    n, v = first.split("=", 1)
+                    sess.cookies.set(n.strip(), v.strip(), path="/")
+                except Exception:
+                    pass
+            presp.read()
         url = (base + "/student/teachingResources/freeClassroom/today/" +
                section_path + "?dayplus=" + str(int(dayplus)))
         r = sess.get(url, timeout=25, verify=False, allow_redirects=True)
@@ -2178,6 +2207,11 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         data = json.loads(txt)
         if "spareroomObjList" not in data:
             raise RuntimeError("空闲教室数据格式异常")
+        # 落盘：让成绩/考试/课表复用同一登录态，反之亦然
+        try:
+            _save_cookies(sess, base)
+        except Exception:
+            pass
         return json.dumps(data, ensure_ascii=False)
     except RuntimeError:
         raise
