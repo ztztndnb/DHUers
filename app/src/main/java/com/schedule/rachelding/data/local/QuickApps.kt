@@ -78,10 +78,12 @@ object QuickAppId {
     const val SEAT = "seat"             // 座位预约（学习通）
     // 快递：4 个取件入口（拼多多/淘宝身份码与待取）并成这一个，内含多平台身份码与包裹聚合
     const val EXPRESS = "express"
+    /** 空闲教室（教务受保护页，WebView 打开） */
+    const val FREE_CLASSROOM = "free_classroom"
 
     val ALL = listOf(
         TIMETABLE, GRADES, EXAMS, HOMEWORK, UJING, POWER, SEAT, CET, KAOYAN, BACK_HOME, NOTICES, FRIENDS,
-        EXPRESS,
+        EXPRESS, FREE_CLASSROOM,
     )
 
     fun label(id: String): String {
@@ -100,6 +102,7 @@ object QuickAppId {
             POWER -> "电费"
             SEAT -> "座位预约"
             EXPRESS -> "快递"
+            FREE_CLASSROOM -> "空闲教室"
             else -> id
         }
     }

@@ -375,6 +375,7 @@ internal fun iconOf(id: String): ImageVector = when (id) {
     QuickAppId.SEAT -> CdsIcons.EventSeat
     // 快递：包裹图标
     QuickAppId.EXPRESS -> CdsIcons.Inventory2
+    QuickAppId.FREE_CLASSROOM -> CdsIcons.EventSeat
     // 好友快捷入口：用人物图标，跟固定入口区分开
     else -> if (QuickAppId.isFriendEntry(id)) CdsIcons.People
     else CdsIcons.CalendarMonth

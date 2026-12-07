@@ -1144,6 +1144,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { container.settings.setWzzyPollEnd(value); reloadSettings() }
     }
 
+    /** 给 WebView 打开教务受保护页面用的 cookie。 */
+    suspend fun urpCookieJson(): String = runCatching { container.urp.cookiesJson() }.getOrDefault("[]")
+
     fun setUrpHeartbeatServiceEnabled(value: Boolean) {
         viewModelScope.launch {
             // ① 先落盘。Worker 开头就查这个值，

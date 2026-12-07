@@ -112,6 +112,16 @@ class UrpRepository(
      * 用来判断"要不要排心跳任务"：从没登录过就没必要定时去打教务，
      * 那样只会白耗流量、还可能触发风控。
      */
+    /** 导出教务 cookie（JSON 数组），给 WebView 打开受保护页面用。 */
+    suspend fun cookiesJson(): String = withContext(Dispatchers.IO) {
+        runCatching {
+            ensurePython()
+            Python.getInstance().getModule("urp_bridge")
+                .callAttr("cookies_json", "")
+                .toJava(String::class.java)
+        }.getOrDefault("[]")
+    }
+
     fun hasCookies(): Boolean = runCatching {
         val dir = cookieDir
         dir.isDirectory && (dir.listFiles()?.any { it.length() > 0 } == true)

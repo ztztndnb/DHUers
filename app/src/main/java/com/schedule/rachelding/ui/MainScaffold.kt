@@ -365,6 +365,16 @@ fun MainScaffold(viewModel: MainViewModel) {
             Q.POWER -> showPower = true
             Q.SEAT -> showSeat = true
             Q.EXPRESS -> showExpress = true
+            Q.FREE_CLASSROOM -> {
+                animationScope.launch {
+                    val ck = runCatching { viewModel.urpCookieJson() }.getOrDefault("[]")
+                    com.schedule.rachelding.ui.xuexitong.XuexitongWebActivity.startWithCookies(
+                        context,
+                        "https://jwxs.tiangong.edu.cn/student/teachingResources/freeClassroom/index",
+                        ck,
+                    )
+                }
+            }
             Q.HOMEWORK -> {
                 homeworkFocus = null
                 homeworkAutoOpen = false
@@ -400,6 +410,7 @@ fun MainScaffold(viewModel: MainViewModel) {
             Q.POWER -> "宿舍电费 · 余额与缴费"
             Q.SEAT -> "图书馆座位预约"
             Q.EXPRESS -> "身份码 · 包裹动态 · 取件码"
+            Q.FREE_CLASSROOM -> "查空闲教室"
             else -> if (id.startsWith(Q.FRIEND_PREFIX)) "好友课表" else ""
         }
         SheetItem(

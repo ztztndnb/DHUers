@@ -294,6 +294,22 @@ def heartbeat(base_url: str = ""):
     return {"alive": False, "refreshed": False, "reason": "会话已过期"}
 
 
+def cookies_json(base_url: str = "") -> str:
+    """导出当前教务会话的 cookie，供 WebView 注入受保护页面（如空闲教室）。"""
+    base = _norm_base(base_url)
+    path = _cookie_path(base)
+    if not path or not os.path.exists(path):
+        return "[]"
+    try:
+        jar = http.cookiejar.LWPCookieJar(path)
+        jar.load(ignore_discard=True, ignore_expires=True)
+        out = [{"name": c.name, "value": c.value, "domain": c.domain or "", "path": "/"}
+               for c in jar]
+        return json.dumps(out, ensure_ascii=False)
+    except Exception:
+        return "[]"
+
+
 def discard_cookies(base_url: str = ""):
     path = _cookie_path(_norm_base(base_url))
     if path:

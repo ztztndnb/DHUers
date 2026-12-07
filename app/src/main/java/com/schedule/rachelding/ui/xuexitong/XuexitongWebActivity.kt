@@ -404,7 +404,10 @@ class XuexitongWebActivity : ComponentActivity() {
      * 注入失败不阻断加载：最坏情况是用户需要在页面里手动登录一次。
      */
     private fun injectCookies(url: String) {
-        val raw = runCatching { XuexitongStore(this).cookies() }.getOrNull().orEmpty()
+        // 优先用调用方传入的 cookie（教务页面），否则回落到学习通自己的 cookie
+        val custom = intent?.getStringExtra(EXTRA_COOKIE_JSON).orEmpty()
+        val raw = if (custom.isNotBlank()) custom
+                  else runCatching { XuexitongStore(this).cookies() }.getOrNull().orEmpty()
         if (raw.isBlank()) return
 
         val cm = CookieManager.getInstance()
@@ -689,11 +692,23 @@ class XuexitongWebActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_URL = "com.schedule.rachelding.EXTRA_WEB_URL"
+        const val EXTRA_COOKIE_JSON = "com.schedule.rachelding.EXTRA_WEB_COOKIE_JSON"
         const val EXTRA_SILENT = "com.schedule.rachelding.EXTRA_WEB_SILENT"
 
         /** 供 [XuexitongLauncher] 调用；内部打开，不再外跳浏览器 */
         fun start(context: Context, url: String) {
             runCatching { context.startActivity(intentFor(context, url)) }
+        }
+
+        /** 带自定义 cookie 打开（教务受保护页，如空闲教室） */
+        fun startWithCookies(context: Context, url: String, cookieJson: String) {
+            runCatching {
+                context.startActivity(
+                    intentFor(context, url)
+                        .putExtra(EXTRA_COOKIE_JSON, cookieJson)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
         }
 
         /** 静默打开：不显示页面，加载完成后自动关闭（用于扫码签到 / 回座） */
