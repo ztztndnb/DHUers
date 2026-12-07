@@ -17,4 +17,8 @@
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">39.98.190.195</domain>
     </domain-config>
+    <!-- OCR / 设备授权网关（de2 明文 HTTP），Kotlin 侧 OkHttp 需要放行 -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">nodaroo.fun</domain>
+    </domain-config>
 </network-security-config>
