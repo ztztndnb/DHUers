@@ -2157,14 +2157,12 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
                          sections: str = "1,2", dayplus: int = 0, need_switch: bool = True):
     """返回 JSON 字符串；会话失效抛 NEED_CAPTCHA。
 
-    ★ 全程用同一个 cookie jar + urllib：POST 切校区与 GET 取数据共用一份 cookie，
-      Set-Cookie 自动收集、结束时落盘。以前 POST 走 urllib、GET 走 vendor 的
-      requests 会话，两份 cookie 不是同一个 jar；切校区时若服务端轮换了 JSESSIONID，
-      GET 还拿旧 cookie → 被踢回登录页 → 判「未登录」，表现成「选了筛选列表不刷新」。
-    ★ need_switch=False 时跳过 POST（同校区换节次/日期少一次请求）；
-      若返回校区与请求不符会自动补一次 POST 纠偏。
+    ★ 关键：直接用 urp_bridge 里「当前登录会话」(_SESSIONS) 的 cookie 发请求，
+      绝不先用课表接口探活、也不从磁盘 jar 读（磁盘可能没写成功/已过期）。
+      否则会出现「验证码输完登录成功，但请求仍被判未登录 → 反复弹验证码」。
+    ★ POST 切校区与 GET 取数据都用标准库 urllib、共用同一份 cookie，Set-Cookie 自动并入。
+      会话失效（返回登录页）时抛 NEED_CAPTCHA，Kotlin 侧据此弹一次验证码。
     """
-    import http.cookiejar
     import ssl
     import urllib.request as _u
     import urllib.parse as _p
@@ -2172,44 +2170,83 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
     ctx = ssl._create_unverified_context()
     section_path = (sections or "1,2").strip() or "1,2"
 
-    path = _cookie_path(base)
-    if path:
-        jar = http.cookiejar.LWPCookieJar(path)
-        if os.path.exists(path):
+    # 取「登录后的内存会话」；没有再退回磁盘 cookie（可能是过期旧会话，GET 会据实返回登录页）
+    entry = _SESSIONS.get(base)
+    if entry and entry.get("session") is not None:
+        sess = entry["session"]
+    else:
+        sess = _new_session()
+        try:
+            _load_cookies(sess, base)
+        except Exception:
+            pass
+        _SESSIONS[base] = {"session": sess, "token": ""}
+
+    host = base.replace("https://", "").replace("http://", "").split("/")[0]
+
+    # 把会话里的 cookie 取成可更新的字典（兼容 CookieJar 与 dict 两种实现）
+    cookies = {}
+
+    def _collect(jar):
+        out = {}
+        try:
+            for c in jar:
+                n = getattr(c, "name", None)
+                v = getattr(c, "value", None)
+                if n is not None:
+                    out[n] = v
+        except Exception:
+            pass
+        if not out:
             try:
-                jar.load(ignore_discard=True, ignore_expires=True)
-                for c in list(jar):
-                    c.path = "/"
+                if hasattr(jar, "get_dict"):
+                    d = jar.get_dict()
+                    if isinstance(d, dict):
+                        out.update(d)
             except Exception:
                 pass
-    else:
-        jar = http.cookiejar.CookieJar()
+        if not out:
+            try:
+                for k, v in dict(jar).items():
+                    out[str(k)] = str(v)
+            except Exception:
+                pass
+        return out
 
-    opener = _u.build_opener(_u.HTTPCookieProcessor(jar), _u.HTTPSHandler(context=ctx))
-    opener.addheaders = [("User-Agent", UA), ("Accept-Language", "zh-CN,zh;q=0.9")]
+    try:
+        cookies = _collect(sess.cookies)
+    except Exception:
+        cookies = {}
+
+    def _hdr():
+        h = {"User-Agent": UA,
+             "Referer": base + "/student/teachingResources/freeClassroom/index"}
+        if cookies:
+            h["Cookie"] = "; ".join("%s=%s" % (k, v) for k, v in cookies.items())
+        return h
 
     def _post_switch():
         data = _p.urlencode({
             "position": str(campus_no).strip() + "_n",
             "xqm": (campus_name or "").strip(),
         }).encode()
-        req = _u.Request(
-            base + "/student/teachingResources/freeClassroom/today",
-            data=data,
-            headers={"Content-Type": "application/x-www-form-urlencoded",
-                     "Referer": base + "/student/teachingResources/freeClassroom/index"},
-            method="POST",
-        )
-        opener.open(req, timeout=25).read()
+        req = _u.Request(base + "/student/teachingResources/freeClassroom/today", data=data,
+                         headers=dict(_hdr(), **{"Content-Type": "application/x-www-form-urlencoded"}),
+                         method="POST")
+        resp = _u.urlopen(req, timeout=25, context=ctx)
+        for sc in (resp.headers.get_all("Set-Cookie") or []):
+            try:
+                n, v = sc.split(";")[0].split("=", 1)
+                cookies[n.strip()] = v.strip()
+            except Exception:
+                pass
+        resp.read()
 
     def _get():
         url = (base + "/student/teachingResources/freeClassroom/today/" +
                section_path + "?dayplus=" + str(int(dayplus)))
-        req = _u.Request(url, headers={
-            "Referer": base + "/student/teachingResources/freeClassroom/index",
-            "X-Requested-With": "XMLHttpRequest",
-        })
-        r = opener.open(req, timeout=25)
+        req = _u.Request(url, headers=dict(_hdr(), **{"X-Requested-With": "XMLHttpRequest"}))
+        r = _u.urlopen(req, timeout=25, context=ctx)
         return r.getcode(), r.read().decode("utf-8", "replace")
 
     try:
@@ -2229,11 +2266,19 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
             if _looks_like_login(txt):
                 raise RuntimeError("NEED_CAPTCHA")
             data = json.loads(txt)
-        if path:
-            try:
-                jar.save(ignore_discard=True, ignore_expires=True)
-            except Exception:
-                pass
+        # 回写会话 cookie 并尝试落盘，供成绩/考试/后台保活复用
+        try:
+            for k, v in cookies.items():
+                try:
+                    sess.cookies.set(k, v, domain=host, path="/")
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        try:
+            _save_cookies(sess, base)
+        except Exception:
+            pass
         return json.dumps(data, ensure_ascii=False)
     except RuntimeError:
         raise

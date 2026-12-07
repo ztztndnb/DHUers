@@ -708,6 +708,9 @@ class UrpRepository(
         dayplus: Int,
         needSwitch: Boolean = true,
     ): Result<FreeBuilding> = withContext(Dispatchers.IO) {
+        // 确保 cookie 落盘目录已注入（启动时那次注入在后台线程，可能未就绪）；
+        // 取到数据后会把登录会话写回磁盘，供成绩/考试/重启复用。
+        runCatching { configureStorage() }
         val raw = try {
             ensurePython()
             Python.getInstance().getModule("urp_bridge")
