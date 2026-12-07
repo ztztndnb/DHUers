@@ -706,11 +706,12 @@ class UrpRepository(
         campusName: String,
         sections: String,
         dayplus: Int,
+        needSwitch: Boolean = true,
     ): Result<FreeBuilding> = withContext(Dispatchers.IO) {
         val raw = try {
             ensurePython()
             Python.getInstance().getModule("urp_bridge")
-                .callAttr("free_classroom_fetch", "", campusNo, campusName, sections, dayplus)
+                .callAttr("free_classroom_fetch", "", campusNo, campusName, sections, dayplus, needSwitch)
                 .toJava(String::class.java)
         } catch (e: Exception) {
             val msg = e.message.orEmpty()

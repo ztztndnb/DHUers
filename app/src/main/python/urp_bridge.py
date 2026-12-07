@@ -2154,15 +2154,12 @@ def login_auto_json(base_url: str = "", account: str = "", password: str = "",
 # 校区不走 GET 参数（页面前端 data 只有 dayplus，校区靠会话），
 # 这一点与旧 WebView 方案的认知相反，实测 xqh 在 GET 上无效。
 def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: str = "",
-                         sections: str = "1,2", dayplus: int = 0):
+                         sections: str = "1,2", dayplus: int = 0, need_switch: bool = True):
     """返回 JSON 字符串；会话失效抛 NEED_CAPTCHA（Kotlin 侧据此弹验证码）。
 
-    ★ 为什么 POST 用标准库 urllib 而不是 sess.post：
-      vendor 的 requests.py 里 .post(data=dict) 没有把表单正确送出，
-      POST /today 实际未生效 → 校区永远停在默认东区（机械学院楼），
-      表现为「不管选哪个区都显示机械学院楼、找不到第一/第二公共教学楼」。
-      这里用 urllib 发 POST（实测四校区切换正确），并解析 Set-Cookie 回写
-      会话后再用请求会话 GET，最后 _save_cookies 落盘，保证登录态跨功能共享。
+    ★ POST 用标准库 urllib（vendor 的 requests.py 的 .post(data=dict) 不生效）。
+    ★ need_switch=False 时跳过 POST，直接 GET 当前会话校区（同校区切换节次/日期
+      可少一次请求，明显更快）；若发现返回校区与请求不符会自动补一次 POST 纠偏。
     """
     import ssl
     import urllib.request as _u
@@ -2171,43 +2168,54 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
     sess = ensure_session(base)  # 无有效会话 -> RuntimeError("NEED_CAPTCHA")
     ctx = ssl._create_unverified_context()
     section_path = (sections or "1,2").strip() or "1,2"
-    try:
-        if campus_no:
-            cookie = "; ".join("%s=%s" % (c.name, c.value) for c in sess.cookies)
-            data = _p.urlencode({
-                "position": str(campus_no).strip() + "_n",
-                "xqm": (campus_name or "").strip(),
-            }).encode()
-            req = _u.Request(
-                base + "/student/teachingResources/freeClassroom/today",
-                data=data,
-                headers={"User-Agent": UA, "Cookie": cookie,
-                         "Referer": base + "/student/teachingResources/freeClassroom/index",
-                         "Content-Type": "application/x-www-form-urlencoded"},
-                method="POST",
-            )
-            presp = _u.urlopen(req, timeout=25, context=ctx)
-            # 把 POST 可能轮换的 JSESSIONID/route 回写进会话，否则后续 GET 会话错配
-            for sc in (presp.headers.get_all("Set-Cookie") or []):
-                try:
-                    first = sc.split(";")[0]
-                    n, v = first.split("=", 1)
-                    sess.cookies.set(n.strip(), v.strip(), path="/")
-                except Exception:
-                    pass
-            presp.read()
+
+    def _switch():
+        cookie = "; ".join("%s=%s" % (c.name, c.value) for c in sess.cookies)
+        data = _p.urlencode({
+            "position": str(campus_no).strip() + "_n",
+            "xqm": (campus_name or "").strip(),
+        }).encode()
+        req = _u.Request(
+            base + "/student/teachingResources/freeClassroom/today",
+            data=data,
+            headers={"User-Agent": UA, "Cookie": cookie,
+                     "Referer": base + "/student/teachingResources/freeClassroom/index",
+                     "Content-Type": "application/x-www-form-urlencoded"},
+            method="POST",
+        )
+        resp = _u.urlopen(req, timeout=25, context=ctx)
+        for sc in (resp.headers.get_all("Set-Cookie") or []):
+            try:
+                n, v = sc.split(";")[0].split("=", 1)
+                sess.cookies.set(n.strip(), v.strip(), path="/")
+            except Exception:
+                pass
+        resp.read()
+
+    def _get():
         url = (base + "/student/teachingResources/freeClassroom/today/" +
                section_path + "?dayplus=" + str(int(dayplus)))
         r = sess.get(url, timeout=25, verify=False, allow_redirects=True)
-        txt = r.text or ""
+        return r.status_code, (r.text or "")
+
+    try:
+        if campus_no and need_switch:
+            _switch()
+        code, txt = _get()
         if _looks_like_login(txt):
             raise RuntimeError("NEED_CAPTCHA")
-        if r.status_code != 200:
-            raise RuntimeError("空闲教室接口 HTTP %d" % r.status_code)
+        if code != 200:
+            raise RuntimeError("空闲教室接口 HTTP %d" % code)
         data = json.loads(txt)
         if "spareroomObjList" not in data:
             raise RuntimeError("空闲教室数据格式异常")
-        # 落盘：让成绩/考试/课表复用同一登录态，反之亦然
+        # 纠偏：跳过了 POST 但服务端当前校区与请求不符时，强制切一次再取
+        if campus_no and campus_name and str(data.get("curxqm") or "") != campus_name:
+            _switch()
+            code, txt = _get()
+            if _looks_like_login(txt):
+                raise RuntimeError("NEED_CAPTCHA")
+            data = json.loads(txt)
         try:
             _save_cookies(sess, base)
         except Exception:
