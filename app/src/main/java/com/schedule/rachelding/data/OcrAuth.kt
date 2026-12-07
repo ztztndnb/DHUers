@@ -74,26 +74,60 @@ object OcrAuth {
         return if (d.length == 8) d.substring(0, 4) + "-" + d.substring(4) else "----"
     }
 
-    /** 查询/申请二合一：服务端幂等，已有记录直接回状态，没有就登记为 pending。 */
+    /**
+     * 查询授权状态。
+     *
+     * 优先走只读接口 /token/status（不消耗发号额度，随便刷新都不会 429）；
+     * 只有「服务端还没有这台设备的记录」时才发一次 /token/issue 登记 pending。
+     */
     suspend fun query(ctx: Context): State = withContext(Dispatchers.IO) {
         val dev = deviceId(ctx)
         val fallback = code(dev)
-        runCatching {
-            val payload = JSONObject().put("device", dev).toString()
-            client.newCall(
-                Request.Builder()
-                    .url("$BASE/token/issue")
-                    .post(payload.toRequestBody(JSON))
-                    .build(),
-            ).execute().use { r ->
-                val o = JSONObject(r.body?.string().orEmpty())
-                State(
-                    code = fallback,
+
+        // ① 只读查询
+        val probed = runCatching {
+            val url = "$BASE/token/status?device=" + java.net.URLEncoder.encode(dev, "UTF-8")
+            client.newCall(Request.Builder().url(url).get().build()).execute().use { r ->
+                val raw = r.body?.string().orEmpty()
+                val o = runCatching { JSONObject(raw) }.getOrNull()
+                if (o == null) State(code = fallback, error = "服务端返回异常页面")
+                else State(
+                    code = o.optString("code", fallback),
                     status = o.optString("status", "unknown"),
-                    note = o.optString("note", ""),
                     error = if (r.code >= 400) "HTTP ${r.code}" else "",
                 )
             }
+        }.getOrNull()
+
+        if (probed != null && probed.error.isBlank() && probed.status != "none") {
+            return@withContext probed
+        }
+
+        // ② 没有记录 → 登记一次（之后刷新都走只读）
+        runCatching {
+            val payload = JSONObject().put("device", dev).toString()
+            client.newCall(
+                Request.Builder().url("$BASE/token/issue")
+                    .post(payload.toRequestBody(JSON)).build(),
+            ).execute().use { r ->
+                val raw = r.body?.string().orEmpty()
+                val o = runCatching { JSONObject(raw) }.getOrNull()
+                if (o == null) {
+                    State(code = fallback, error = "服务端返回异常页面")
+                } else {
+                    State(
+                        code = fallback,
+                        status = o.optString("status", "unknown"),
+                        note = o.optString("note", ""),
+                        error = when {
+                            raw.trimStart().startsWith("<") -> "服务端返回异常页面"
+                            r.code >= 400 -> "HTTP ${r.code}"
+                            else -> ""
+                        },
+                    )
+                }
+            }
         }.getOrElse { State(code = fallback, error = it.message ?: "网络错误") }
     }
+
 }
