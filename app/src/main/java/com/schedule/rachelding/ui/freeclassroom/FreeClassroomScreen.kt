@@ -3,6 +3,11 @@
 package com.schedule.rachelding.ui.freeclassroom
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -219,7 +224,9 @@ fun FreeClassroomScreen(
 
     val lazyState = rememberLazyListState()
     val reorder = rememberReorderableLazyListState(lazyState) { from, to ->
-        shown = shown.toMutableList().apply { add(to.index, removeAt(from.index)) }
+        if (from.index in shown.indices && to.index in shown.indices) {
+            shown = shown.toMutableList().apply { add(to.index, removeAt(from.index)) }
+        }
     }
 
     Column(
@@ -287,39 +294,47 @@ fun FreeClassroomScreen(
             shown.isEmpty() -> EmptyHint(if (loadedOnce) "该校区这一节次没有空闲教室" else "正在读取教务系统…")
 
             else -> {
-                LazyColumn(
-                    state = lazyState,
-                    modifier = Modifier.fillMaxSize().padding(horizontal = CdsLayout.gutter),
-                    verticalArrangement = Arrangement.spacedBy(CdsSpace.sm),
-                    contentPadding = PaddingValues(bottom = CdsSpace.xxl),
-                ) {
+                Column(Modifier.fillMaxSize()) {
                     if (loader.error != null) {
-                        item(key = "err") { ErrorCard(loader.error!!) { scope.launch { fetchNow(true) } } }
+                        Box(Modifier.padding(horizontal = CdsLayout.gutter)) {
+                            ErrorCard(loader.error!!) { scope.launch { fetchNow(true) } }
+                        }
+                        Spacer(Modifier.height(CdsSpace.sm))
                     }
-                    item(key = "summary") {
-                        Text(
-                            "${actualCampus.ifBlank { campus.name }} · ${rangeLabel(gStart, gEnd)} · 共 $totalRooms 间 · 长按楼栋可拖动排序",
-                            fontSize = CdsType.caption, color = InkGray,
-                            modifier = Modifier.padding(start = CdsSpace.xs, bottom = 2.dp),
-                        )
-                    }
-                    itemsIndexed(shown, key = { _, b -> buildingKey(b) }) { index, b ->
-                        val key = buildingKey(b)
-                        val isOpen = expanded[key] == true
-                        val interactionSource = remember { MutableInteractionSource() }
-                        ReorderableItem(reorder, key) { dragging ->
-                            BuildingBlock(
-                                building = b,
-                                index = index,
-                                open = isOpen,
-                                dragging = dragging,
-                                onToggle = { expanded[key] = !isOpen },
-                                handleModifier = Modifier.longPressDraggableHandle(
-                                    interactionSource = interactionSource,
-                                    onDragStarted = { runCatching { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } },
-                                    onDragStopped = { persistOrder() },
-                                ),
-                            )
+                    Text(
+                        "${actualCampus.ifBlank { campus.name }} · ${rangeLabel(gStart, gEnd)} · 共 $totalRooms 间 · 长按楼栋可拖动排序",
+                        fontSize = CdsType.caption, color = InkGray,
+                        modifier = Modifier.padding(horizontal = CdsLayout.gutter, vertical = CdsSpace.xs),
+                    )
+                    // 列表里只放可拖动的楼栋项（不要再塞摘要/错误 item，否则拖动索引会错位乱跳甚至越界闪退）
+                    LazyColumn(
+                        state = lazyState,
+                        modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = CdsLayout.gutter),
+                        verticalArrangement = Arrangement.spacedBy(CdsSpace.sm),
+                        contentPadding = PaddingValues(bottom = CdsSpace.xxl),
+                    ) {
+                        itemsIndexed(shown, key = { _, b -> buildingKey(b) }) { index, b ->
+                            val key = buildingKey(b)
+                            val isOpen = expanded[key] == true
+                            val interactionSource = remember { MutableInteractionSource() }
+                            ReorderableItem(reorder, key) { dragging ->
+                                BuildingBlock(
+                                    building = b,
+                                    index = index,
+                                    open = isOpen,
+                                    dragging = dragging,
+                                    onToggle = { expanded[key] = !isOpen },
+                                    handleModifier = Modifier.longPressDraggableHandle(
+                                        interactionSource = interactionSource,
+                                        onDragStarted = {
+                                            // 拖动前先全部收起，卡片高度统一，拖动才不跳
+                                            expanded.clear()
+                                            runCatching { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+                                        },
+                                        onDragStopped = { persistOrder() },
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
@@ -565,11 +580,17 @@ private fun BuildingBlock(
             Icon(CdsIcons.ChevronRight, contentDescription = if (open) "收起" else "展开", tint = InkGray,
                 modifier = Modifier.size(18.dp).alpha(if (open) 0.4f else 1f))
         }
-        if (open) {
-            Spacer(Modifier.height(CdsSpace.xs))
-            building.rooms.forEach { room ->
-                RoomRow(room)
+        AnimatedVisibility(
+            visible = open,
+            enter = fadeIn(tween(160)) + expandVertically(tween(220)),
+            exit = fadeOut(tween(120)) + shrinkVertically(tween(180)),
+        ) {
+            Column {
                 Spacer(Modifier.height(CdsSpace.xs))
+                building.rooms.forEach { room ->
+                    RoomRow(room)
+                    Spacer(Modifier.height(CdsSpace.xs))
+                }
             }
         }
     }
