@@ -55,7 +55,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
@@ -587,9 +589,11 @@ private fun BuildingBlock(
     onToggle: () -> Unit,
     handleModifier: Modifier,
 ) {
+    // 箭头随展开平滑旋转（iOS 风格，无回弹）
+    val chev by animateFloatAsState(if (open) 90f else 0f, tween(240, easing = FastOutSlowInEasing), label = "chev")
     Column(
         Modifier.fillMaxWidth()
-            .animateContentSize(animationSpec = tween(220, easing = FastOutSlowInEasing))
+            .animateContentSize(animationSpec = tween(240, easing = FastOutSlowInEasing))
             .clipToBounds()
             .alpha(if (dragging) 0.92f else 1f)
     ) {
@@ -610,7 +614,7 @@ private fun BuildingBlock(
             Text("${building.rooms.size} 间", fontSize = CdsType.caption, color = InkGray)
             Spacer(Modifier.width(CdsSpace.xs))
             Icon(CdsIcons.ChevronRight, contentDescription = if (open) "收起" else "展开", tint = InkGray,
-                modifier = Modifier.size(18.dp).alpha(if (open) 0.4f else 1f))
+                modifier = Modifier.size(18.dp).rotate(chev))
         }
         if (open) {
             Column {
