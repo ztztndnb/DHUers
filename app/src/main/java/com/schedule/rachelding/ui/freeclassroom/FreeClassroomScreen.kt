@@ -4,6 +4,10 @@ package com.schedule.rachelding.ui.freeclassroom
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,7 +33,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -53,7 +56,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.schedule.rachelding.data.UrpRepository
@@ -91,23 +93,38 @@ private val CAMPUSES = listOf(
 )
 private val DAY_OPTIONS = listOf(0 to "今天", 1 to "明天", 2 to "后天")
 
-/** 节次按固定两节一组，最多 10 节 */
+/** 节次按两节一组，最多 10 节 */
 private val SECTION_GROUPS = listOf(1..2, 3..4, 5..6, 7..8, 9..10)
 
-// sheetTab：0=校区 1=日期 2=节次
 private const val TAB_CAMPUS = 0
 private const val TAB_DAY = 1
 private const val TAB_SECTION = 2
 
 private fun buildingKey(b: UrpRepository.FreeBuilding): String = b.no + "|" + b.name
 private fun dayLabel(dayplus: Int): String = DAY_OPTIONS.firstOrNull { it.first == dayplus }?.second ?: "今天"
-private fun groupLabel(r: IntRange): String = "${r.first}-${r.last}节"
-private fun groupSections(r: IntRange): String = r.joinToString(",")
+private fun groupShort(r: IntRange): String = "${r.first}-${r.last}"
+
+/** 选中的组区间（end<start 视为只选一组） */
+private fun groupsRange(start: Int, end: Int): IntRange =
+    if (end < start) start..start else start..end
+
+/** 组区间 -> 节次字符串，如 组0..2 => "1,2,3,4,5,6" */
+private fun buildSections(start: Int, end: Int): String =
+    groupsRange(start, end).flatMap { SECTION_GROUPS[it].toList() }.joinToString(",")
+
+/** 组区间 -> 展示，如 "1-6节" / 单组 "1-2节" */
+private fun rangeLabel(start: Int, end: Int): String {
+    val r = groupsRange(start, end)
+    val a = SECTION_GROUPS[r.first].first
+    val b = SECTION_GROUPS[r.last].last
+    return "$a-$b节"
+}
 
 /**
  * 空闲教室（原生）。
- * 顶栏（标题，右上角刷新）+ 一行筛选胶囊（校区/日期/节次，点哪个只弹对应组）+ 满屏可拖动楼栋列表。
- * 楼栋默认折叠，长按整块拖动排序（无手柄）。节次为固定两节一组。会话内缓存 + 同校区跳过 POST + 防抖。
+ * 顶栏（标题，右上角刷新）+ 一行筛选胶囊（点哪个弹对应选择）+ 满屏可拖动楼栋列表。
+ * 节次：两节一组（1-2/3-4/…/9-10），**抄座位预约的时间段选择**——点开始组、再点结束组选一段连续组。
+ * 切筛选时显示骨架屏，避免「等待→突然改变」。楼栋默认折叠，长按整块拖动排序。
  */
 @Composable
 fun FreeClassroomScreen(
@@ -132,9 +149,9 @@ fun FreeClassroomScreen(
 
     var campus by remember { mutableStateOf(CAMPUSES[0]) }
     var dayplus by remember { mutableIntStateOf(0) }
-    var secGroup by remember { mutableIntStateOf(0) }
-    val secRange = SECTION_GROUPS[secGroup.coerceIn(0, SECTION_GROUPS.size - 1)]
-    val sections = remember(secGroup) { groupSections(secRange) }
+    var gStart by remember { mutableIntStateOf(0) }
+    var gEnd by remember { mutableIntStateOf(-1) }
+    val sections = remember(gStart, gEnd) { buildSections(gStart, gEnd) }
 
     var shown by remember { mutableStateOf<List<UrpRepository.FreeBuilding>>(emptyList()) }
     var loadedOnce by remember { mutableStateOf(false) }
@@ -238,7 +255,7 @@ fun FreeClassroomScreen(
             }
         }
 
-        // ── 一行筛选胶囊（点哪个只调哪一组）
+        // ── 一行筛选胶囊
         if (isTgu) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = CdsLayout.gutter),
@@ -251,17 +268,17 @@ fun FreeClassroomScreen(
                 ) {
                     FilterPill("校区 · ${campus.name}") { sheetTab = TAB_CAMPUS; sheetOpen = true }
                     FilterPill("日期 · ${dayLabel(dayplus)}") { sheetTab = TAB_DAY; sheetOpen = true }
-                    FilterPill("节次 · ${groupLabel(secRange)}") { sheetTab = TAB_SECTION; sheetOpen = true }
+                    FilterPill("节次 · ${rangeLabel(gStart, gEnd)}") { sheetTab = TAB_SECTION; sheetOpen = true }
                 }
             }
             Spacer(Modifier.height(CdsSpace.sm))
         }
 
-        // ── 列表区
+        // ── 列表区（切筛选时骨架屏，避免「等待→突然改变」）
         when {
             !isTgu -> Box(Modifier.fillMaxSize().padding(horizontal = CdsLayout.gutter)) { BlockedCard(schoolName) }
 
-            loader.loading && shown.isEmpty() -> LoadingHint()
+            loader.loading -> SkeletonList()
 
             loader.error != null && shown.isEmpty() -> Box(Modifier.fillMaxSize().padding(horizontal = CdsLayout.gutter)) {
                 ErrorCard(loader.error!!) { scope.launch { fetchNow(true) } }
@@ -277,13 +294,11 @@ fun FreeClassroomScreen(
                     contentPadding = PaddingValues(bottom = CdsSpace.xxl),
                 ) {
                     if (loader.error != null) {
-                        item(key = "err") {
-                            ErrorCard(loader.error!!) { scope.launch { fetchNow(true) } }
-                        }
+                        item(key = "err") { ErrorCard(loader.error!!) { scope.launch { fetchNow(true) } } }
                     }
                     item(key = "summary") {
                         Text(
-                            "${actualCampus.ifBlank { campus.name }} · ${groupLabel(secRange)} · 共 $totalRooms 间 · 长按楼栋可拖动排序",
+                            "${actualCampus.ifBlank { campus.name }} · ${rangeLabel(gStart, gEnd)} · 共 $totalRooms 间 · 长按楼栋可拖动排序",
                             fontSize = CdsType.caption, color = InkGray,
                             modifier = Modifier.padding(start = CdsSpace.xs, bottom = 2.dp),
                         )
@@ -324,10 +339,18 @@ fun FreeClassroomScreen(
                 tab = sheetTab,
                 campus = campus,
                 dayplus = dayplus,
-                secGroup = secGroup,
+                gStart = gStart,
+                gEnd = gEnd,
                 onCampus = { campus = it },
                 onDay = { dayplus = it },
-                onGroup = { secGroup = it },
+                onGroup = { idx ->
+                    // 抄座位预约：先点开始组，再点结束组选连续一段；再点重来
+                    when {
+                        gEnd == -1 && idx == gStart -> { /* 保持单组 */ }
+                        gEnd == -1 -> { if (idx > gStart) gEnd = idx else gStart = idx }
+                        else -> { gStart = idx; gEnd = -1 }
+                    }
+                },
                 onDone = { sheetOpen = false },
             )
         }
@@ -381,7 +404,8 @@ private fun FilterSheet(
     tab: Int,
     campus: Campus,
     dayplus: Int,
-    secGroup: Int,
+    gStart: Int,
+    gEnd: Int,
     onCampus: (Campus) -> Unit,
     onDay: (Int) -> Unit,
     onGroup: (Int) -> Unit,
@@ -390,7 +414,7 @@ private fun FilterSheet(
     val title = when (tab) {
         TAB_CAMPUS -> "选择校区"
         TAB_DAY -> "选择日期"
-        else -> "选择节次"
+        else -> "选择节次（点开始组，再点结束组）"
     }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = CdsSpace.xl).navigationBarsPadding(),
@@ -415,14 +439,14 @@ private fun FilterSheet(
             }
 
             else -> {
-                // 固定两节一组：1-2 / 3-4 / 5-6 / 7-8 / 9-10
+                val r = groupsRange(gStart, gEnd)
                 SECTION_GROUPS.withIndex().toList().chunked(2).forEach { row ->
                     Row(
                         Modifier.fillMaxWidth().padding(bottom = CdsSpace.sm),
                         horizontalArrangement = Arrangement.spacedBy(CdsSpace.sm),
                     ) {
-                        row.forEach { (idx, r) ->
-                            val on = idx == secGroup
+                        row.forEach { (idx, grp) ->
+                            val on = idx in r
                             Box(
                                 Modifier
                                     .weight(1f).height(46.dp)
@@ -432,30 +456,59 @@ private fun FilterSheet(
                                     .clickable { onGroup(idx) },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(groupLabel(r), fontSize = CdsType.body, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+                                Text(groupShort(grp), fontSize = CdsType.body, fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
                                     color = if (on) Color.White else InkMid)
                             }
                         }
                         repeat(2 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
+                Text("已选 ${rangeLabel(gStart, gEnd)}", fontSize = CdsType.caption, color = InkGray)
             }
         }
 
         Spacer(Modifier.height(CdsSpace.md))
-        // 完成：整条横排、文字居中
         Box(
             Modifier
-                .fillMaxWidth()
-                .height(48.dp)
+                .fillMaxWidth().height(48.dp)
                 .clip(RoundedCornerShape(CdsRadius.pill))
                 .background(BrandGreen)
                 .clickable { onDone() },
             contentAlignment = Alignment.Center,
         ) {
-            Text("完成", fontSize = CdsType.title, fontWeight = FontWeight.Medium, color = Color.White, textAlign = TextAlign.Center)
+            Text("完成", fontSize = CdsType.title, fontWeight = FontWeight.Medium, color = Color.White)
         }
         Spacer(Modifier.height(CdsSpace.md))
+    }
+}
+
+/** 切换筛选时的骨架屏：几条脉动灰块，避免「等待→突然改变」 */
+@Composable
+private fun SkeletonList() {
+    val t = rememberInfiniteTransition(label = "sk")
+    val a by t.animateFloat(
+        initialValue = 0.35f, targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "a",
+    )
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = CdsLayout.gutter),
+        verticalArrangement = Arrangement.spacedBy(CdsSpace.sm),
+    ) {
+        repeat(9) {
+            Row(
+                Modifier.fillMaxWidth().height(64.dp)
+                    .clip(RoundedCornerShape(CdsRadius.xl))
+                    .background(CardWhite.copy(alpha = a))
+                    .padding(horizontal = CdsSpace.lg),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(22.dp).clip(RoundedCornerShape(CdsRadius.md)).background(InkDark.copy(alpha = 0.06f)))
+                Spacer(Modifier.width(CdsSpace.sm))
+                Box(Modifier.height(14.dp).width(170.dp).clip(RoundedCornerShape(CdsRadius.pill)).background(InkDark.copy(alpha = 0.06f)))
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.height(12.dp).width(46.dp).clip(RoundedCornerShape(CdsRadius.pill)).background(InkDark.copy(alpha = 0.06f)))
+            }
+        }
     }
 }
 
@@ -546,19 +599,6 @@ private fun RoomRow(room: UrpRepository.FreeRoom) {
             Text("${room.seats} 座", fontSize = CdsType.caption, color = InkGray)
         }
         Icon(CdsIcons.EventSeat, contentDescription = null, tint = InkGray, modifier = Modifier.size(16.dp))
-    }
-}
-
-@Composable
-private fun LoadingHint() {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = CdsSpace.xl),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = BrandGreen)
-        Spacer(Modifier.width(CdsSpace.sm))
-        Text("正在读取教务系统…", fontSize = CdsType.bodySm, color = InkMid)
     }
 }
 
