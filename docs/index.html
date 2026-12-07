@@ -154,6 +154,16 @@ h1 {
 }
 .star .count.loading { color: var(--muted-dim); }
 
+/* 最新版本更新日志（Star 下方，随 Release 自动更新） */
+.changelog { margin-top: 16px; max-width: 470px; }
+.changelog[hidden] { display: none; }
+.cl-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.cl-title { font-size: 13px; font-weight: 700; color: var(--text); letter-spacing: .2px; }
+.cl-title b { color: var(--clay-deep); font-weight: 700; }
+.cl-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.cl-list li { position: relative; padding-left: 16px; font-size: 13px; line-height: 1.55; color: var(--muted); }
+.cl-list li::before { content: ""; position: absolute; left: 2px; top: .66em; width: 5px; height: 5px; border-radius: 50%; background: var(--clay); }
+
 /* ── 手机样机 ── */
 .phone-stage { position: relative; perspective: 1400px; width: min(288px, 72vw); margin: 0 auto; }
 .phone {
@@ -333,6 +343,11 @@ h1 { transition-delay: .05s; }
           <span>点个 Star</span>
           <span class="count loading" id="starcount">···</span>
         </a>
+      </div>
+
+      <div class="changelog" id="changelog" hidden>
+        <div class="cl-head"><span class="cl-title">最新版本 <b id="cl-ver"></b> 更新日志</span></div>
+        <ul class="cl-list" id="cl-list"></ul>
       </div>
     </div>
 
@@ -576,12 +591,29 @@ h1 { transition-delay: .05s; }
     return null;
   }
   function norm(v) { return String(v || "").replace(/^v/i, ""); }
+  function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]; }); }
+  /* 把 Release 的 body（更新日志）渲染到 Star 下方；取不到就保持隐藏 */
+  function setChangelog(body, ver) {
+    var box = document.getElementById("changelog");
+    var list = document.getElementById("cl-list");
+    var vEl = document.getElementById("cl-ver");
+    if (!box || !list || !body) return;
+    var lines = String(body).replace(/\r/g, "").split("\n").map(function (s) { return s.trim(); })
+      .filter(function (s) { return s && !/^#/.test(s); })
+      .map(function (s) { return s.replace(/^[-*]\s*/, "").replace(/^\d+[.、]\s*/, "").trim(); })
+      .filter(function (s) { return s.length > 0; });
+    if (!lines.length) return;
+    if (vEl) vEl.textContent = ver ? ("v" + ver) : "";
+    list.innerHTML = lines.slice(0, 8).map(function (s) { return "<li>" + esc(s) + "</li>"; }).join("");
+    box.hidden = false;
+  }
 
   fetch(GT, { headers: { "Accept": "application/json" } })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (d) {
       if (!d || !d.tag_name) return;
       setVersion(norm(d.tag_name));
+      setChangelog(d.body, norm(d.tag_name));
       var a = pickApk(d);
       if (a && a.browser_download_url) each("[data-dl-gitee]", function (e) { e.href = a.browser_download_url; });
       if (a && a.size) setSize(a.size);
@@ -591,6 +623,7 @@ h1 { transition-delay: .05s; }
     .then(function (r) { return r && r.ok ? r.json() : null; })
     .then(function (d) {
       if (!d || !d.tag_name) return;
+      setChangelog(d.body, norm(d.tag_name));
       var a = pickApk(d);
       if (a && a.browser_download_url) each("[data-dl-github]", function (e) { e.href = a.browser_download_url; });
       if (a && a.size) setSize(a.size);
