@@ -98,17 +98,21 @@ fun ExpressScreen(
     val permLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) { }
-    LaunchedEffect(Unit) {
-        viewModel.loadSmsPickups()
-        viewModel.refresh()
-        if (!smsPermAsked &&
-            androidx.core.content.ContextCompat.checkSelfPermission(
-                ctx, android.Manifest.permission.READ_SMS,
-            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            smsPermAsked = true
-            permLauncher.launch(android.Manifest.permission.READ_SMS)
+    // 短信取件码是「我的」页里的开关，默认关；关着就不读短信、也不申请权限
+    val smsOn = com.aggapp.app.ExpressSettings.smsEnabled(ctx)
+    LaunchedEffect(Unit, smsOn) {
+        if (smsOn) {
+            viewModel.loadSmsPickups()
+            if (!smsPermAsked &&
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    ctx, android.Manifest.permission.READ_SMS,
+                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                smsPermAsked = true
+                permLauncher.launch(android.Manifest.permission.READ_SMS)
+            }
         }
+        viewModel.refresh()
     }
 
     // 点击页面空白处清除查询结果展示（结果单号已加入跟踪列表）

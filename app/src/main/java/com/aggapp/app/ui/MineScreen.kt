@@ -34,6 +34,8 @@ import com.schedule.rachelding.R
 import com.aggapp.platform.api.AppLog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -631,6 +633,93 @@ enabled = !state.busy,
                             }
                         },
                     )
+                }
+            }
+
+            // ===== 快递设置：两个开关（取件码提醒 / 短信取件） =====
+            val qctx = LocalContext.current
+            var notifyOn by remember { mutableStateOf(com.aggapp.app.ExpressSettings.notifyEnabled(qctx)) }
+            var smsOn by remember { mutableStateOf(com.aggapp.app.ExpressSettings.smsEnabled(qctx)) }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val smsPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                smsOn = granted
+                com.aggapp.app.ExpressSettings.setSmsEnabled(qctx, granted)
+                if (granted) {
+                    scope.launch {
+                        com.aggapp.app.sms.SmsCodeExtractor.scanAndMerge(qctx)
+                    }
+                }
+            }
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                    com.schedule.rachelding.ui.theme.cds.CdsRadius.panel,
+                ),
+                colors = CardDefaults.cardColors(
+                    containerColor = com.schedule.rachelding.ui.theme.cds.CdsSurface.s2,
+                ),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    com.schedule.rachelding.ui.theme.cds.CdsBorder.hairline,
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            ) {
+                Column(
+                    Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("快递", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("取件码提醒", fontSize = 14.sp)
+                            Text(
+                                "每 60 分钟检查一次，只有出现新取件码才通知；夜间不打扰",
+                                fontSize = 12.sp,
+                                color = com.schedule.rachelding.ui.theme.cds.CdsText.muted,
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = notifyOn,
+                            onCheckedChange = {
+                                notifyOn = it
+                                com.aggapp.app.ExpressSettings.setNotifyEnabled(qctx, it)
+                            },
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("从短信读取取件码", fontSize = 14.sp)
+                            Text(
+                                "读取近 3 天短信里的取件码与驿站，仅存本机",
+                                fontSize = 12.sp,
+                                color = com.schedule.rachelding.ui.theme.cds.CdsText.muted,
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = smsOn,
+                            onCheckedChange = { want ->
+                                if (want) {
+                                    val ok = androidx.core.content.ContextCompat.checkSelfPermission(
+                                        qctx, android.Manifest.permission.READ_SMS,
+                                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    if (ok) {
+                                        smsOn = true
+                                        com.aggapp.app.ExpressSettings.setSmsEnabled(qctx, true)
+                                        scope.launch {
+                                            com.aggapp.app.sms.SmsCodeExtractor.scanAndMerge(qctx)
+                                        }
+                                    } else {
+                                        smsPermLauncher.launch(android.Manifest.permission.READ_SMS)
+                                    }
+                                } else {
+                                    smsOn = false
+                                    com.aggapp.app.ExpressSettings.setSmsEnabled(qctx, false)
+                                }
+                            },
+                        )
+                    }
                 }
             }
 

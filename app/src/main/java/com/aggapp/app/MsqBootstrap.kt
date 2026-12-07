@@ -48,7 +48,10 @@ object MsqBootstrap {
 
         AppGraph.init(context)
 
-        // 取件码巡检：60 分钟一次，只有新取件码才通知
-        com.aggapp.app.notify.ExpressNotifyWorker.schedule(context)
+        // 取件码巡检：60 分钟一次（带抖动、夜间停摆），只有新取件码才通知；
+        // 用户可以在「我的 → 快递」里关掉
+        if (com.aggapp.app.ExpressSettings.notifyEnabled(context)) {
+            com.aggapp.app.notify.ExpressNotifyWorker.schedule(context)
+        }
     }
 }
