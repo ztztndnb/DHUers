@@ -208,14 +208,16 @@ fun FreeClassroomScreen(
         loader.error = null
         delay(180)
         val needSwitch = campus.no != lastCampusNo
-        // 取消（切筛选时旧请求被 LaunchedEffect 取消）不是错误，不能当失败弹红条
-        val r: UrpRepository.Result<*>? = try {
+        // 取消（切筛选时旧请求被 LaunchedEffect 取消）不是错误；真失败先自动重试一次
+        suspend fun attempt(): UrpRepository.Result<*>? = try {
             urp.fetchFreeClassroom(campus.no, campus.name, sections, dayplus, needSwitch)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
             null
         }
+        var r = attempt()
+        if (r == null) { delay(300); r = attempt() }
         when {
             r == null -> { loader.error = "读取失败，请重试"; loader.loading = false }
             r.needsLogin -> { loader.loading = false; sheetOpen = false; loader.beginLogin() }

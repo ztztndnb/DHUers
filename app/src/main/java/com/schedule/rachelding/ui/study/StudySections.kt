@@ -124,23 +124,35 @@ internal class UrpLoader(
         fetch: suspend () -> UrpRepository.Result<*>,
         onItems: (List<*>) -> Unit,
     ) {
-        runCatching { fetch() }
-            .onSuccess {
-                if (it.needsLogin) {
-                    loading = false
-                    beginLogin()
-                    return
-                }
-                onItems(it.items)
-                note = it.note
-                error = null
-                loading = false
-                loadedOnce = true
-            }
-            .onFailure {
-                error = it.message ?: "读取失败"
-                loading = false
-            }
+        // 取消不是失败；真失败先静默重试一次（登录后首次取数偶发失败会自愈，不用用户点重试）
+        suspend fun attempt(): UrpRepository.Result<*>? = try {
+            fetch()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            null
+        }
+        var r = attempt()
+        if (r == null) {
+            kotlinx.coroutines.delay(300)
+            r = attempt()
+        }
+        val res = r
+        if (res == null) {
+            error = "读取失败，请重试"
+            loading = false
+            return
+        }
+        if (res.needsLogin) {
+            loading = false
+            beginLogin()
+            return
+        }
+        onItems(res.items)
+        note = res.note
+        error = null
+        loading = false
+        loadedOnce = true
     }
 
     /** 取验证码图并弹框 */
