@@ -266,7 +266,7 @@ fun SeatScreen(onBack: () -> Unit) {
                 .onSuccess { used ->
                     val usedNums = used.mapNotNull { it.toIntOrNull() }.toSet()
                     val cap = r.capacity.coerceIn(1, 400)
-                    freeSeats = (1..cap).filter { it !in usedNums }.take(40)
+                    freeSeats = (1..cap).filter { it !in usedNums && it !in plan.disabledSeats }.take(40)
                     if (freeSeats.isEmpty()) result = "这个时段没有空位了"
                 }
                 .onFailure { error = it.message }
@@ -840,7 +840,7 @@ private fun SeatPane(
             else -> items(seatRowsShown) { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(CdsSpace.xs)) {
                         row.forEach { n ->
-                            val taken = plan.seatBusy(n, sMs, eMs)
+                            val taken = plan.seatBusy(n, sMs, eMs) || n in plan.disabledSeats
                             val chosen = sel == n
                             Box(
                                 Modifier

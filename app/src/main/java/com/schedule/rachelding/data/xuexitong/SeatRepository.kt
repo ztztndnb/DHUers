@@ -55,6 +55,8 @@ data class DayPlan(
     val capacity: Int,
     val startSeatNum: Int,
     val reserves: Map<Int, List<Pair<Long, Long>>>,
+    /** 服务端标记不可预约的座位（seatAttributes 里 isReserve==0） */
+    val disabledSeats: Set<Int> = emptySet(),
 ) {
     /** 该座位在 [startMs, endMs) 内是否已被占 */
     fun seatBusy(seatNum: Int, startMs: Long, endMs: Long): Boolean =
@@ -235,6 +237,17 @@ class SeatRepository(context: Context) {
             }
         }
 
+        // 座位级禁用：seatAttributes 里 isReserve==0 的座位不参与预约
+        val disabled = HashSet<Int>()
+        data["seatAttributes"]?.let { el ->
+            runCatching { el.jsonArray }.getOrNull()?.forEach { item ->
+                val o = runCatching { item.jsonObject }.getOrNull() ?: return@forEach
+                val n = o["seatNum"]?.jsonPrimitive?.content?.toIntOrNull() ?: return@forEach
+                val ir = o["isReserve"]?.jsonPrimitive?.content?.toIntOrNull() ?: 1
+                if (ir == 0) disabled.add(n)
+            }
+        }
+
         // 开放时间
         val dow = runCatching { java.time.LocalDate.parse(day).dayOfWeek.value }.getOrDefault(1)
         val key = listOf("mon", "tues", "wed", "thur", "fri", "sat", "sun").getOrElse(dow - 1) { "mon" }
@@ -294,7 +307,7 @@ class SeatRepository(context: Context) {
             }
             cur += unit
         }
-        DayPlan(slots, capacity, startSeat, reserves)
+        DayPlan(slots, capacity, startSeat, reserves, disabled)
     }
 
     /**
