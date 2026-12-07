@@ -84,6 +84,7 @@ import com.schedule.rachelding.ui.theme.cds.CdsType
 import com.schedule.rachelding.ui.theme.cds.cdsTopHighlight
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import java.io.File
@@ -207,13 +208,18 @@ fun FreeClassroomScreen(
         loader.error = null
         delay(180)
         val needSwitch = campus.no != lastCampusNo
-        val r = runCatching {
+        // 取消（切筛选时旧请求被 LaunchedEffect 取消）不是错误，不能当失败弹红条
+        val r: UrpRepository.Result<*>? = try {
             urp.fetchFreeClassroom(campus.no, campus.name, sections, dayplus, needSwitch)
-        }.getOrNull()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            null
+        }
         when {
             r == null -> { loader.error = "读取失败，请重试"; loader.loading = false }
             r.needsLogin -> { loader.loading = false; sheetOpen = false; loader.beginLogin() }
-            else -> { cache[key] = r; apply(r); loader.loading = false }
+            else -> { loader.error = null; cache[key] = r; apply(r); loader.loading = false }
         }
     }
 
