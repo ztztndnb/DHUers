@@ -735,7 +735,13 @@ private fun SeatPane(
     val slotRowsShown = if (slotsExpanded) slotRows else slotRows.take(1)
     val seatRowsShown = if (seatsExpanded) seatRows else seatRows.take(1)
     val sel = seatNum.toIntOrNull()
-    val freeCount = plan.slots.firstOrNull { it.start == lo?.start }?.freeSeats
+    // 空座数按「所选整段时间」里最紧的一段算，而不是只取第一段。
+    // 原来 firstOrNull{start==lo.start}：7:00 选到 22:00 也只显示 7:00-7:30 的空座，严重高估。
+    val freeCount = if (lo == null) null else {
+        val e = (hi ?: lo).end
+        val inRange = plan.slots.filter { it.start >= lo.start && it.end <= e }
+        if (inRange.isEmpty()) null else inRange.minOf { it.freeSeats }
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = CdsLayout.gutter),
