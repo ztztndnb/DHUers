@@ -190,7 +190,7 @@ fun FreeClassroomScreen(
         }.getOrNull()
         when {
             r == null -> { loader.error = "读取失败，请重试"; loader.loading = false }
-            r.needsLogin -> { loader.loading = false; loader.beginLogin() }
+            r.needsLogin -> { loader.loading = false; sheetOpen = false; loader.beginLogin() }
             else -> { cache[key] = r; apply(r); loader.loading = false }
         }
     }
@@ -276,6 +276,11 @@ fun FreeClassroomScreen(
                     verticalArrangement = Arrangement.spacedBy(CdsSpace.sm),
                     contentPadding = PaddingValues(bottom = CdsSpace.xxl),
                 ) {
+                    if (loader.error != null) {
+                        item(key = "err") {
+                            ErrorCard(loader.error!!) { scope.launch { fetchNow(true) } }
+                        }
+                    }
                     item(key = "summary") {
                         Text(
                             "${actualCampus.ifBlank { campus.name }} · ${groupLabel(secRange)} · 共 $totalRooms 间 · 长按楼栋可拖动排序",
