@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.schedule.rachelding.data.OcrAuth
 import com.schedule.rachelding.data.ScoreCache
 import com.schedule.rachelding.data.ScorePollLog
 import com.schedule.rachelding.data.ScorePollStatus
@@ -282,6 +283,19 @@ internal fun ScoreSection(
     val ctx = LocalContext.current
     var showPollLog by remember { mutableStateOf(false) }
 
+    // 设备授权状态：进页面自动问一次，未申请会自动登记为待批准
+    var authState by remember { mutableStateOf(OcrAuth.State()) }
+    var showAuthPage by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { authState = OcrAuth.query(appCtx) }
+
+
+    if (showAuthPage) {
+        OcrAuthPage(
+            state = authState,
+            onRefresh = { scope.launch { authState = OcrAuth.query(ctx) } },
+            onBack = { showAuthPage = false },
+        )
+    }
 
     // 点齿轮进入整页设置（原来是弹窗，内容一多就变成细长滚动条）
     if (showPollLog) {
@@ -435,6 +449,32 @@ internal fun ScoreSection(
                 color = InkGray,
                 modifier = Modifier.padding(horizontal = CdsSpace.md),
             )
+
+            Spacer(Modifier.height(CdsSpace.xs))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(CdsRadius.xl))
+                    .background(CdsPalette.studyScoreSectionBgBlue)
+                    .clickable { haptic(); showAuthPage = true }
+                    .padding(horizontal = CdsSpace.md, vertical = CdsSpace.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "设备授权",
+                    fontSize = CdsType.bodySm,
+                    fontWeight = FontWeight.Medium,
+                    color = InkDark,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    authState.title,
+                    fontSize = CdsType.caption,
+                    color = if (authState.active) BrandGreen else InkGray,
+                )
+                Spacer(Modifier.width(CdsSpace.sm))
+                Text("›", fontSize = 18.sp, color = InkMid)
+            }
 
             Spacer(Modifier.height(CdsSpace.md))
 
