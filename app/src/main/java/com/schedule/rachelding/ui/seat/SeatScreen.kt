@@ -141,7 +141,8 @@ fun SeatScreen(onBack: () -> Unit) {
             else -> {
                 val url = raw + "&num=" + r.seatNum + "&reserveId=" + r.id +
                     "&room=" + r.roomId + "&signType=" + pendingSignType
-                XuexitongWebActivity.start(ctx, url)
+                // 扫码签到 / 回座：静默打开，后台完成即关闭，回到前台自动刷新卡片
+                XuexitongWebActivity.startSilent(ctx, url)
             }
         }
         pendingScan = null

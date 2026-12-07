@@ -42,10 +42,12 @@ object OcrAuth {
     ) {
         val active: Boolean get() = status == "active"
         val pending: Boolean get() = status == "pending"
+        val revoked: Boolean get() = status == "revoked"
         val title: String
             get() = when {
                 active -> "已授权"
                 pending -> "待管理员批准"
+                revoked -> "已停用，请联系管理员恢复"
                 error.isNotBlank() -> "查询失败"
                 else -> "未申请"
             }

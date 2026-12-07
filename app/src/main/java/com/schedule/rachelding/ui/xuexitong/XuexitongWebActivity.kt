@@ -162,6 +162,8 @@ class XuexitongWebActivity : ComponentActivity() {
 
     /** 页面回传的已上传图片地址，按顺序累积 */
     private val uploadUrls = java.util.concurrent.CopyOnWriteArrayList<String>()
+    /** 静默模式是否已安排过自动关闭，避免多页跳转重复排 */
+    private var silentFinishScheduled = false
     private var uploadError: String? = null
 
     private lateinit var webView: WebView
@@ -205,6 +207,17 @@ class XuexitongWebActivity : ComponentActivity() {
         root.addView(progress)
         root.addView(webView)
         setContentView(root)
+
+        // 静默模式：窗口缩成 1x1 且透明，用户看不到页面，但 WebView 仍正常加载并执行 JS。
+        // 用于「扫码签到 / 扫回座位」这类只需服务端完成、无需用户看页面的场景。
+        if (intent?.getBooleanExtra(EXTRA_SILENT, false) == true) {
+            runCatching {
+                window.setLayout(1, 1)
+                window.setGravity(android.view.Gravity.TOP or android.view.Gravity.START)
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+                root.alpha = 0f
+            }
+        }
 
         configureWebView()
         // 注册 JS 桥：页面里的上传函数把结果回调回原生
@@ -301,6 +314,11 @@ class XuexitongWebActivity : ComponentActivity() {
                     probeUpload(view)
                 }
                 harvestSign(view)
+                if (intent?.getBooleanExtra(EXTRA_SILENT, false) == true && !silentFinishScheduled) {
+                    silentFinishScheduled = true
+                    // 给页面脚本留 1.5s 完成签到提交，然后自动关闭
+                    view.postDelayed({ runCatching { finish() } }, 1500)
+                }
             }
         }
 
@@ -671,10 +689,21 @@ class XuexitongWebActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_URL = "com.schedule.rachelding.EXTRA_WEB_URL"
+        const val EXTRA_SILENT = "com.schedule.rachelding.EXTRA_WEB_SILENT"
 
         /** 供 [XuexitongLauncher] 调用；内部打开，不再外跳浏览器 */
         fun start(context: Context, url: String) {
             runCatching { context.startActivity(intentFor(context, url)) }
+        }
+
+        /** 静默打开：不显示页面，加载完成后自动关闭（用于扫码签到 / 回座） */
+        fun startSilent(context: Context, url: String) {
+            runCatching {
+                context.startActivity(
+                    intentFor(context, url, silent = true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
         }
 
         /**
@@ -690,10 +719,11 @@ class XuexitongWebActivity : ComponentActivity() {
         /** 上传失败时回传给调用方的错误文案 */
         const val EXTRA_UPLOAD_ERROR = "com.schedule.rachelding.EXTRA_UPLOAD_ERROR"
 
-        fun intentFor(context: Context, url: String, harvest: Boolean = false): Intent =
+        fun intentFor(context: Context, url: String, harvest: Boolean = false, silent: Boolean = false): Intent =
             Intent(context, XuexitongWebActivity::class.java).apply {
                 putExtra(EXTRA_URL, url)
                 if (harvest) putExtra(EXTRA_HARVEST, true)
+                if (silent) putExtra(EXTRA_SILENT, true)
             }
     }
 }

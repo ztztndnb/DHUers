@@ -106,7 +106,7 @@ def last_error() -> str:
     return _CFG.get("last_error", "")
 
 
-def _post(path, body, timeout, tries=3):
+def _post(path, body, timeout, tries=3, _auth_retried=False):
     """带重试的 JSON POST。返回 dict；失败抛异常。"""
     tok = _ensure_token()
     if not tok:
@@ -125,7 +125,12 @@ def _post(path, body, timeout, tries=3):
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8", "replace"))
         except urllib.error.HTTPError as e:
-            # 401 是 Token 错了，重试没有意义
+            # 401/403：token 失效（被停用 / 服务端换发过），清缓存重新申领后重试一次
+            if e.code in (401, 403) and not _auth_retried:
+                _token_reset()
+                if _ensure_token():
+                    return _post(path, body, timeout, tries, _auth_retried=True)
+                raise RuntimeError("OCR 设备凭据失效，需要重新授权")
             if e.code == 401:
                 raise RuntimeError("OCR 服务 Token 无效")
             last = e
@@ -168,6 +173,16 @@ def _state_save(d: dict):
             json.dump(d, f)
     except OSError:
         pass
+
+
+def _token_reset():
+    """服务端换了 token（被停用/换发）时，清掉本地缓存，下次重新申领。"""
+    _TOKEN["value"] = None
+    _TOKEN["next_try"] = 0.0
+    st = _state_load()
+    if st.get("token"):
+        st["token"] = ""
+        _state_save(st)
 
 
 def _device_id() -> str:
