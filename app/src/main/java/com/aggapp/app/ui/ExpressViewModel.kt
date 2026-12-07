@@ -449,9 +449,11 @@ class ExpressViewModel (
         return list.filterNot { it.code in codes }
     }
 
-    /** 刷新时随平台拉取并行执行：静默扫描短信（无权限则跳过，不打扰） */
+    /** 刷新时随平台拉取并行执行：静默扫描短信（开关关闭或无权限则跳过，不打扰） */
     private suspend fun scanSmsQuiet() {
         val ctx = _context
+        // 「我的 → 快递 → 从短信读取取件码」关掉后，刷新时不再静默扫描
+        if (!com.aggapp.app.ExpressSettings.smsEnabled(ctx)) return
         if (!com.aggapp.app.sms.SmsCodeExtractor.hasReadSmsPermission(ctx)) return
         com.aggapp.app.sms.SmsCodeExtractor.scanAndMerge(ctx).onSuccess {
             _ui.value = _ui.value.copy(
