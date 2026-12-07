@@ -108,10 +108,16 @@ private const val TAB_SECTION = 2
 
 private fun buildingKey(b: UrpRepository.FreeBuilding): String = b.no + "|" + b.name
 
-/** 楼内教室按楼层从低到高，同层按教室号升序 */
+/** 楼内教室：先按区（A/B/C…，无字母的排最后），区内按楼层从低到高，再按教室号升序 */
 private fun sortRooms(list: List<UrpRepository.FreeBuilding>): List<UrpRepository.FreeBuilding> =
     list.map { b ->
-        b.copy(rooms = b.rooms.sortedWith(compareBy({ it.floor.toIntOrNull() ?: 0 }, { it.classroom })))
+        b.copy(rooms = b.rooms.sortedWith(
+            compareBy(
+                { r -> r.classroom.takeWhile { it.isLetter() }.uppercase().ifEmpty { "~" } }, // 区：A→B→C…，无字母最后
+                { r -> r.floor.toIntOrNull() ?: 0 },                                            // 楼层 1→2→3→4
+                { r -> r.classroom },                                                          // 同区同层按教室号
+            )
+        ))
     }
 private fun dayLabel(dayplus: Int): String = DAY_OPTIONS.firstOrNull { it.first == dayplus }?.second ?: "今天"
 private fun groupShort(r: IntRange): String = "${r.first}-${r.last}"
