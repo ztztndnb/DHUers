@@ -28,6 +28,7 @@ import com.schedule.rachelding.ui.MainViewModel
 import java.time.LocalDate
 import com.schedule.rachelding.data.model.PeriodTime
 import com.schedule.rachelding.ui.theme.*
+import androidx.compose.foundation.layout.heightIn
 import com.schedule.rachelding.ui.common.SyncSystemBarIcons
 import com.schedule.rachelding.ui.common.AppAlertDialog
 
@@ -319,18 +320,18 @@ internal fun PeriodEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text("作息时间", fontWeight = FontWeight.SemiBold) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 for (i in starts.indices) {
                     Row(
-                        Modifier.fillMaxWidth().padding(vertical = CdsSpace.xs),
+                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("第${i + 1}节", fontSize = CdsType.body, color = InkMid, modifier = Modifier.width(52.dp))
+                        Text("第${i + 1}节", fontSize = CdsType.body, color = InkMid, modifier = Modifier.width(44.dp))
                         OutlinedTextField(
                             value = starts[i],
                             onValueChange = { starts[i] = it },
                             singleLine = true,
-                            modifier = Modifier.width(80.dp),
+                            modifier = Modifier.width(66.dp),
                             textStyle = MaterialTheme.typography.bodySmall,
                         )
                         Text("  –  ", fontSize = CdsType.body, color = InkGray)
@@ -338,11 +339,11 @@ internal fun PeriodEditorDialog(
                             value = ends[i],
                             onValueChange = { ends[i] = it },
                             singleLine = true,
-                            modifier = Modifier.width(80.dp),
+                            modifier = Modifier.width(66.dp),
                             textStyle = MaterialTheme.typography.bodySmall,
                         )
                         // 少一节就删这一行；只剩一节时不给删
-                        TextButton(
+                        androidx.compose.material3.IconButton(
                             onClick = {
                                 if (starts.size > 1) {
                                     starts.removeAt(i)
@@ -350,7 +351,15 @@ internal fun PeriodEditorDialog(
                                 }
                             },
                             enabled = starts.size > 1,
-                        ) { Text("删", fontSize = CdsType.bodySm, color = InkGray) }
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            androidx.compose.material3.Icon(
+                                com.schedule.rachelding.ui.theme.cds.CdsIcons.Delete,
+                                contentDescription = "删除本节",
+                                tint = if (starts.size > 1) InkGray else InkGray.copy(alpha = 0.28f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
                 TextButton(onClick = {

@@ -200,7 +200,7 @@ internal fun ServerInfoPage(
             subtitle = when {
                 ocr == null -> "未探测"
                 !ocr.reachable -> ocr.healthErr.ifBlank { "不可达" }
-                else -> "${ocr.base} · ${ocr.healthMs}ms"
+                else -> "${ocr.healthMs}ms"
             },
             status = when {
                 ocr == null -> StatusDot.IDLE
