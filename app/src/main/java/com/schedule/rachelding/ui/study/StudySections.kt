@@ -285,15 +285,15 @@ internal fun ScoreSection(
 
     // 设备授权状态：进页面自动问一次，未申请会自动登记为待批准
     var authState by remember { mutableStateOf(OcrAuth.State()) }
-    var showAuthPage by remember { mutableStateOf(false) }
+    var showAuthDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { authState = OcrAuth.query(appCtx) }
 
 
-    if (showAuthPage) {
-        OcrAuthPage(
+    if (showAuthDialog) {
+        OcrAuthDialog(
             state = authState,
             onRefresh = { scope.launch { authState = OcrAuth.query(ctx) } },
-            onBack = { showAuthPage = false },
+            onClose = { showAuthDialog = false },
         )
     }
 
@@ -407,7 +407,7 @@ internal fun ScoreSection(
                         .clip(CircleShape)
                         .clickable {
                             haptic()
-                            showPollLog = true
+                            if (authState.active) showPollLog = true else showAuthDialog = true
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -431,7 +431,12 @@ internal fun ScoreSection(
                     checked = heartbeatServiceOn,
                     onCheckedChange = {
                         haptic()
-                        onToggleHeartbeatService(it)
+                        if (authState.active) {
+                            onToggleHeartbeatService(it)
+                        } else {
+                            // 未授权：不落库，弹授权窗
+                            showAuthDialog = true
+                        }
                     },
                     modifier = Modifier.size(width = 52.dp, height = 32.dp),
                 )
@@ -449,32 +454,6 @@ internal fun ScoreSection(
                 color = InkGray,
                 modifier = Modifier.padding(horizontal = CdsSpace.md),
             )
-
-            Spacer(Modifier.height(CdsSpace.xs))
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(CdsRadius.xl))
-                    .background(CdsPalette.studyScoreSectionBgBlue)
-                    .clickable { haptic(); showAuthPage = true }
-                    .padding(horizontal = CdsSpace.md, vertical = CdsSpace.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "设备授权",
-                    fontSize = CdsType.bodySm,
-                    fontWeight = FontWeight.Medium,
-                    color = InkDark,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    authState.title,
-                    fontSize = CdsType.caption,
-                    color = if (authState.active) BrandGreen else InkGray,
-                )
-                Spacer(Modifier.width(CdsSpace.sm))
-                Text("›", fontSize = 18.sp, color = InkMid)
-            }
 
             Spacer(Modifier.height(CdsSpace.md))
 
