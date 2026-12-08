@@ -41,7 +41,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.schedule.rachelding.data.OcrAuth
 import com.schedule.rachelding.data.ScoreCache
 import com.schedule.rachelding.data.ScorePollLog
 import com.schedule.rachelding.data.ScorePollStatus
@@ -297,18 +296,11 @@ internal fun ScoreSection(
     val ctx = LocalContext.current
     var showPollLog by remember { mutableStateOf(false) }
 
-    // 设备授权状态：进页面自动问一次，未申请会自动登记为待批准
-    var authState by remember { mutableStateOf(OcrAuth.State()) }
+    // 授权链路已下线：不再请求 de2.nodaroo.fun（那次请求要等 8s 连接超时），弹窗秒开
     var showAuthDialog by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { authState = OcrAuth.query(appCtx) }
-
 
     if (showAuthDialog) {
-        OcrAuthDialog(
-            state = authState,
-            onRefresh = { scope.launch { authState = OcrAuth.query(ctx) } },
-            onClose = { showAuthDialog = false },
-        )
+        OcrAuthDialog(onClose = { showAuthDialog = false })
     }
 
     // 点齿轮进入整页设置（原来是弹窗，内容一多就变成细长滚动条）
@@ -421,7 +413,7 @@ internal fun ScoreSection(
                         .clip(CircleShape)
                         .clickable {
                             haptic()
-                            if (authState.active) showPollLog = true else showAuthDialog = true
+                            showAuthDialog = true
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -445,12 +437,8 @@ internal fun ScoreSection(
                     checked = heartbeatServiceOn,
                     onCheckedChange = {
                         haptic()
-                        if (authState.active) {
-                            onToggleHeartbeatService(it)
-                        } else {
-                            // 未授权：不落库，弹授权窗
-                            showAuthDialog = true
-                        }
+                        // 功能已下线：不落库，只弹说明窗
+                        showAuthDialog = true
                     },
                     modifier = Modifier.size(width = 52.dp, height = 32.dp),
                 )
