@@ -224,21 +224,24 @@ fun FreeClassroomScreen(
         loader.loading = true
         loader.error = null
         delay(180)
-        val needSwitch = campus.no != lastCampusNo
-        // 取消（切筛选时旧请求被 LaunchedEffect 取消）不是错误；真失败先自动重试一次
-        suspend fun attempt(): UrpRepository.Result<*>? = try {
-            urp.fetchFreeClassroom(campus.no, campus.name, sections, dayplus, needSwitch)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            null
+        var needSwitch = campus.no != lastCampusNo
+        val attempt: suspend () -> UrpRepository.Result<*>? = {
+            try {
+                urp.fetchFreeClassroom(campus.no, campus.name, sections, dayplus, needSwitch)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                null
+            }
         }
+        // 登录后首次取数常因会话校区未初始化而失败：失败后自动改成「先 POST 切校区」再试，间隔递增
         var r: UrpRepository.Result<*>? = null
-        val delays = longArrayOf(0L, 900L, 2000L)
+        val delays = longArrayOf(0L, 800L, 2000L, 4000L)
         for (i in delays.indices) {
             if (delays[i] > 0) delay(delays[i])
             r = attempt()
             if (r != null && !r.needsLogin) break
+            needSwitch = true
         }
         when {
             r == null -> { loader.error = "读取失败，请重试"; loader.loading = false }
@@ -404,7 +407,7 @@ fun FreeClassroomScreen(
     // ── 验证码
     if (isTgu && loader.captchaVisible) {
         val fetch: suspend () -> UrpRepository.Result<*> =
-            { urp!!.fetchFreeClassroom(campus.no, campus.name, sections, dayplus, false) }
+            { urp!!.fetchFreeClassroom(campus.no, campus.name, sections, dayplus, true) }
         val applyCb: (List<*>) -> Unit = { raw ->
             @Suppress("UNCHECKED_CAST")
             val list = raw as List<UrpRepository.FreeBuilding>
