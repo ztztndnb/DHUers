@@ -185,9 +185,9 @@ class MealCabProbeActivity : ComponentActivity() {
         WebView.setWebContentsDebuggingEnabled(true)
 
         // 页面回调的原生桥：三个方法都只打日志，绝不抛异常影响页面
-        addJavascriptInterface(MealProbeBridge(), BRIDGE_NAME)
+        view.addJavascriptInterface(MealProbeBridge(), BRIDGE_NAME)
 
-        webViewClient = object : WebViewClient() {
+        view.webViewClient = object : WebViewClient() {
             // 第一次注入必须在页面自己的脚本跑之前，所以放 onPageStarted
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
@@ -208,7 +208,7 @@ class MealCabProbeActivity : ComponentActivity() {
         }
 
         // 页面 console 不出提示框；只保证 WebChromeClient 存在，便于 remote debug 看 console
-        webChromeClient = WebChromeClient()
+        view.webChromeClient = WebChromeClient()
 
         if (targetUrl.isNotBlank()) {
             view.loadUrl(targetUrl)
