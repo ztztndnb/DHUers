@@ -25,7 +25,8 @@ data class QuickAppsConfig(
     val ids: List<String> = DEFAULT_IDS,
 ) {
     companion object {
-        const val MAX = 8
+        /** 常用应用不设上限（原来 8 个，主人要求无限制） */
+        const val MAX = Int.MAX_VALUE
 
         /** 一屏一行四个，和宫格的视觉节奏一致 */
         const val DEFAULT_COUNT = 4

@@ -130,7 +130,7 @@ internal fun QuickAppsSection(
 
         if (editing) {
             Text(
-                "点一下增减 · 按住格子拖动排序（最多 ${QuickAppsConfig.MAX} 个）",
+                "点一下增减 · 按住格子拖动排序",
                 fontSize = CdsType.caption,
                 color = InkGray,
                 modifier = Modifier.padding(start = CdsSpace.hairline, bottom = CdsSpace.sm),
