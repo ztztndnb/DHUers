@@ -98,6 +98,23 @@ private fun Modifier.seatTap(enabled: Boolean = true, onTap: () -> Unit): Modifi
     this.emilTap(enabled = enabled, onTap = onTap)
 
 /**
+ * 某一格所在的「连续可选块」边界（含两端）。
+ *
+ * 灰格（SeatSlot.unavailable：约满或被暂停）是硬断点，不能跨过去：
+ * 向前扩到「前一格不可选」为止，向后扩到「后一格不可选」为止。
+ * idx 本身不可选或越界时返回 null。
+ */
+private fun blockOf(slots: List<SeatSlot>, idx: Int): IntRange? {
+    if (idx !in slots.indices) return null
+    if (slots[idx].unavailable) return null
+    var a = idx
+    while (a - 1 >= 0 && !slots[a - 1].unavailable) a--
+    var b = idx
+    while (b + 1 < slots.size && !slots[b + 1].unavailable) b++
+    return a..b
+}
+
+/**
  * 座位预约（原生）。
  *
  * 数据全部走 reserve.chaoxing.com 的接口，登录态复用的是
@@ -565,20 +582,45 @@ fun SeatScreen(onBack: () -> Unit) {
                 result = result,
                 onToggleSlots = { slotsExpanded = !slotsExpanded },
                 onToggleSeats = { seatsExpanded = !seatsExpanded },
-                onPickSlot = { it ->
-                    val cur = picked
-                    when {
-                        // 再点一次起点 = 取消整段选择
-                        cur != null && it.start == cur.start -> {
-                            picked = null
-                            pickedEnd = null
+                onPickSlot = { slot ->
+                    // 灰格是硬断点：点它既不成为起点也不成为终点，已选区间原样保留
+                    if (!slot.unavailable) {
+                        val slots = plan.slots
+                        val idx = slots.indexOfFirst { it.start == slot.start }
+                        val cur = picked
+                        val curIdx = if (cur == null) -1 else slots.indexOfFirst { it.start == cur.start }
+                        when {
+                            idx < 0 -> Unit
+                            // 还没有起点 / 起点是系统自动选的那一格：从这里重开
+                            curIdx < 0 || pickedAuto -> {
+                                picked = slots[idx]
+                                pickedEnd = null
+                                pickedAuto = false
+                            }
+                            // 再点一次起点 = 取消整段选择
+                            idx == curIdx -> {
+                                picked = null
+                                pickedEnd = null
+                            }
+                            // 点比起点更早的格 = 重开起点（与旧行为一致）
+                            slots[idx].start < slots[curIdx].start -> {
+                                picked = slots[idx]
+                                pickedEnd = null
+                            }
+                            else -> {
+                                // 终点只能落在起点所在的连续可选块里；点到的格在块外就
+                                // 收缩到块边界（跨灰格只到灰格前一格为止），绝不把灰格并进来
+                                val block = blockOf(slots, curIdx)
+                                val endIdx = when {
+                                    block == null -> curIdx
+                                    idx in block -> idx
+                                    idx > curIdx -> block.last
+                                    else -> block.first
+                                }
+                                picked = slots[minOf(curIdx, endIdx)]
+                                pickedEnd = slots[maxOf(curIdx, endIdx)]
+                            }
                         }
-                        cur == null || pickedAuto || it.start < cur.start -> {
-                            picked = it
-                            pickedEnd = null
-                            pickedAuto = false
-                        }
-                        else -> pickedEnd = it
                     }
                 },
                 onPickSeat = { n -> seatNum = "%03d".format(n) },
@@ -737,9 +779,10 @@ private fun SeatPane(
     val sel = seatNum.toIntOrNull()
     // 空座数按「所选整段时间」里最紧的一段算，而不是只取第一段。
     // 原来 firstOrNull{start==lo.start}：7:00 选到 22:00 也只显示 7:00-7:30 的空座，严重高估。
+    // 灰格（约满/暂停）不参与最小值：它本身没有可约座位，是断点，不是「这段空 0 个」。
     val freeCount = if (lo == null) null else {
         val e = (hi ?: lo).end
-        val inRange = plan.slots.filter { it.start >= lo.start && it.end <= e }
+        val inRange = plan.slots.filter { it.start >= lo.start && it.end <= e && !it.unavailable }
         if (inRange.isEmpty()) null else inRange.minOf { it.freeSeats }
     }
 
@@ -782,7 +825,9 @@ private fun SeatPane(
             items(slotRowsShown) { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(CdsSpace.xs)) {
                     row.forEach { slot ->
-                        val on = lo != null && hi != null &&
+                        // 双保险：既要在 [lo, hi] 区间内，自身也必须可选，
+                        // 任何路径（含外部/旧状态恢复）下灰格都不染选中色
+                        val on = lo != null && hi != null && !slot.unavailable &&
                             slot.start >= lo.start && slot.end <= hi.end
                         Box(
                             Modifier
