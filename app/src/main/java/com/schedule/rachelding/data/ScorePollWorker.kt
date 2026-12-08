@@ -204,6 +204,19 @@ class ScorePollWorker(
 
             if (added.isNotEmpty()) {
                 log.info("发现 ${added.size} 条新成绩：${added.take(3).joinToString("、") { it.course }}")
+                // 抓到新成绩就落盘，页面下次打开即可看到新学期的分组，
+                // 不用等用户手动点刷新。按 term 组合并，不会抹掉本次没抓到的学期。
+                // 只在「确实有新增」这里写，无变化的分支不重复写盘。
+                runCatching {
+                    // 缓存按「教务地址 + 账号」分文件，所以这里必须自己派生一次 scope：
+                    // 后台被唤醒时 MainViewModel 可能从来没跑过，容器里那份实例的 scope
+                    // 还停在 DEFAULT_SCOPE —— 那样写进去的就是另一个文件，页面永远看不到。
+                    // 用独立实例而不是容器单例，避免在后台线程改共享状态。
+                    val cache = ScoreCache(app).apply {
+                        scope = ScoreCache.scopeOf(settings.baseUrl, settings.account)
+                    }
+                    cache.saveScores(items, source = "poll")
+                }
                 ScoreNotifier.notifyNewScores(ctx, added)
             } else {
                 log.info("无新增成绩")

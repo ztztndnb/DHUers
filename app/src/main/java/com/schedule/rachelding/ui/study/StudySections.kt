@@ -479,14 +479,19 @@ internal fun ScoreSection(
                     //
                     // URP 的 zxjxjhh 形如 "2025-2026-1-1"：前三段是学年与学期，
                     // 末段是培养计划序号（同学期可能出现 1/2），所以分组只取前三段。
+                    // 「未知」是 term 缺失时的兜底分组，必须垫底：
+                    // 它的字符串在降序里会排到最前（U+672A > '2'），抢走 firstOrNull 的默认选中。
                     val grouped = items
                         .groupBy { termKey(it.term) }
                         .toList()
-                        .sortedByDescending { it.first }   // 最新学期在前
+                        .sortedByDescending { group -> if (group.first == "未知") "" else group.first }
 
-                    // 默认选最新学期；选中项已失效（如学期数据变化）时也回落到最新
+                    // 默认选最新学期；选中项已失效（如学期数据变化）时也回落到最新。
+                    // 回落时再次排除「未知」，双保险：排序代理键万一被改动也不会选错。
+                    val realTerms = grouped.map { it.first }.filter { it != "未知" }
                     val activeTerm = selectedTerm.takeIf { t -> grouped.any { it.first == t } }
                         ?.let { t -> t }
+                        ?: realTerms.firstOrNull()
                         ?: grouped.firstOrNull()?.first.orEmpty()
                     val activeRows = grouped.firstOrNull { it.first == activeTerm }?.second
                         ?: emptyList()

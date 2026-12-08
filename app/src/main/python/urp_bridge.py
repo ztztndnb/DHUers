@@ -64,6 +64,29 @@ SALT = "{Urp602019}"
 # 进程内会话缓存：key = base_url，用于「取验证码 → 登录」这一段交互
 _SESSIONS = {}
 
+# 最近一次成功请求拿到的完整 cookie 快照（base_url -> {name: value}）。
+# CookieJar 的写回在部分实现下不可靠，_hdr() 优先用这份快照拼 Cookie 头。
+_COOKIE_SNAP = {}
+
+# 已确认切到的校区（base_url -> campus_no），避免每次都用显示名做严格判等导致重复 POST。
+_CAMPUS_OK = {}
+
+# 免证书 SSLContext 只建一次（原来每次调用都重建，白白重载 CA 与上下文）。
+# 15s：教务站实测可达性差，25s 会让失败路径最坏拖到 200s。
+_SSL_CTX = None
+
+
+def _ssl_ctx():
+    """复用免证书 SSLContext；构造失败返回 None，交由标准库用默认上下文，不炸主流程。"""
+    global _SSL_CTX
+    if _SSL_CTX is None:
+        try:
+            import ssl as _ssl
+            _SSL_CTX = _ssl._create_unverified_context()
+        except Exception:
+            return None
+    return _SSL_CTX
+
 # 会话落盘目录：由 Kotlin 侧启动时通过 configure() 注入（通常是 files/urp）。
 # 没有它，Chaquopy 解释器一重启就得重新输验证码，后台轮询成绩/考试根本无从谈起；
 # 有了它，登录一次后 cookie 常驻磁盘，冷启动直接复活会话。
@@ -161,6 +184,31 @@ def _save_cookies(sess, base: str):
         jar.save(ignore_discard=True, ignore_expires=True)
     except Exception:
         pass
+
+
+def _jar_set(jar, name, value, domain, path="/"):
+    """把单个 cookie 写回 http.cookiejar.CookieJar（requests 的 .set() 在这里不存在）。
+
+    ★ 为什么需要它：http.cookiejar.CookieJar 只有 set_cookie(Cookie)，没有
+      requests.RequestsCookieJar 那种 set(name, value, domain=, path=)。
+      旧代码直接调 jar.set(...) 每次都抛 AttributeError 被 except 吞掉，
+      等于 cookie 回写从未生效过。
+    返回 True/False，绝不抛异常。
+    """
+    try:
+        c = http.cookiejar.Cookie(
+            version=0, name=str(name), value=str(value),
+            port=None, port_specified=False,
+            domain=domain, domain_specified=bool(domain),
+            domain_initial_dot=str(domain).startswith("."),
+            path=path, path_specified=True,
+            secure=False, expires=None, discard=True,
+            comment=None, comment_url=None, rest={}, rfc2109=False,
+        )
+        jar.set_cookie(c)
+        return True
+    except Exception:
+        return False
 
 
 def _norm_base(base_url: str) -> str:
@@ -2160,14 +2208,14 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
     ★ 关键：直接用 urp_bridge 里「当前登录会话」(_SESSIONS) 的 cookie 发请求，
       绝不先用课表接口探活、也不从磁盘 jar 读（磁盘可能没写成功/已过期）。
       否则会出现「验证码输完登录成功，但请求仍被判未登录 → 反复弹验证码」。
-    ★ POST 切校区与 GET 取数据都用标准库 urllib、共用同一份 cookie，Set-Cookie 自动并入。
+    ★ POST 切校区与 GET 取数据都用标准库、共用同一份 cookie，Set-Cookie 自动并入。
       会话失效（返回登录页）时抛 NEED_CAPTCHA，Kotlin 侧据此弹一次验证码。
+    ★ 超时一律 15s：教务站实测可达性差，25s 会让失败路径最坏拖到 200s。
     """
-    import ssl
     import urllib.request as _u
     import urllib.parse as _p
     base = _norm_base(base_url)
-    ctx = ssl._create_unverified_context()
+    ctx = _ssl_ctx()          # 模块级复用，见 _ssl_ctx()
     section_path = (sections or "1,2").strip() or "1,2"
 
     # 取「登录后的内存会话」；没有再退回磁盘 cookie（可能是过期旧会话，GET 会据实返回登录页）
@@ -2218,14 +2266,90 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
     except Exception:
         cookies = {}
 
+    # 快照起点：jar 里的 cookie 覆盖旧快照（jar 才是登录态的权威来源），
+    # 否则上次调用遗留的旧 JSESSIONID 会在重新登录后继续被优先发出，
+    # 反而把新会话顶掉、变成稳定 NEED_CAPTCHA。jar 为空时保留旧快照兜底。
+    try:
+        _seed = dict(_COOKIE_SNAP.get(base) or {})
+        _seed.update(cookies)
+        _COOKIE_SNAP[base] = _seed
+    except Exception:
+        pass
+
+    def _absorb_set_cookie(msg):
+        """解析响应的 Set-Cookie，同步进局部 cookies 与模块级 _COOKIE_SNAP。失败静默。
+
+        ★ 为什么要快照：CookieJar 的写回不可靠（见 _jar_set 注释），
+          把最近一次响应里的 cookie 另存一份，_hdr() 优先用它，
+          保证 POST 切校区 / GET 轮换出来的 JSESSIONID 下一跳立刻生效。
+        """
+        try:
+            vals = msg.get_all("Set-Cookie") or []
+        except Exception:
+            vals = []
+        for sc in vals:
+            try:
+                n, v = sc.split(";")[0].split("=", 1)
+                n = n.strip()
+                v = v.strip()
+                cookies[n] = v
+                try:
+                    snap = _COOKIE_SNAP.get(base)
+                    if not isinstance(snap, dict):
+                        snap = {}
+                        _COOKIE_SNAP[base] = snap
+                    snap[n] = v
+                except Exception:
+                    pass
+            except Exception:
+                pass
+
     def _hdr():
         h = {"User-Agent": UA,
              "Referer": base + "/student/teachingResources/freeClassroom/index"}
-        if cookies:
-            h["Cookie"] = "; ".join("%s=%s" % (k, v) for k, v in cookies.items())
+        # 优化 1b：快照优先于本次调用开始时的局部 cookies 拷贝；
+        # 快照不可用时回落局部 cookies（与旧行为一致）。
+        try:
+            merged = dict(cookies)
+            try:
+                merged.update(_COOKIE_SNAP.get(base) or {})
+            except Exception:
+                pass
+        except Exception:
+            merged = cookies
+        if merged:
+            h["Cookie"] = "; ".join("%s=%s" % (k, v) for k, v in merged.items())
         return h
 
-    def _post_switch():
+    # ── 连接复用（优化 2）：POST 切校区与 GET 取数据共用同一条 HTTPS 连接 ──
+    # 这条路风险高：对外只暴露 _post_switch / _get，内部任何异常都回落到
+    # _post_switch_urlopen / _get_urlopen（原 urlopen 实现，逻辑保持不变）。
+    conn = None
+
+    def _conn():
+        nonlocal conn
+        if conn is None:
+            import http.client as _hc
+            host_hdr = host or ""
+            if ":" in host_hdr:
+                name, p = host_hdr.split(":", 1)
+                port = int(p)
+            else:
+                name, port = host_hdr, 443
+            conn = _hc.HTTPSConnection(name, port, timeout=15, context=ctx)
+        return conn
+
+    def _close_conn():
+        nonlocal conn
+        try:
+            if conn is not None:
+                conn.close()
+        except Exception:
+            pass
+        conn = None
+
+    def _post_switch_urlopen():
+        """原 urlopen 实现原样保留（只把 timeout 25 → 15，并补记 Set-Cookie）。"""
         data = _p.urlencode({
             "position": str(campus_no).strip() + "_n",
             "xqm": (campus_name or "").strip(),
@@ -2233,21 +2357,76 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         req = _u.Request(base + "/student/teachingResources/freeClassroom/today", data=data,
                          headers=dict(_hdr(), **{"Content-Type": "application/x-www-form-urlencoded"}),
                          method="POST")
-        resp = _u.urlopen(req, timeout=25, context=ctx)
-        for sc in (resp.headers.get_all("Set-Cookie") or []):
-            try:
-                n, v = sc.split(";")[0].split("=", 1)
-                cookies[n.strip()] = v.strip()
-            except Exception:
-                pass
+        resp = _u.urlopen(req, timeout=15, context=ctx)
+        _absorb_set_cookie(resp.headers)
         resp.read()
 
-    def _get():
+    def _post_switch_conn():
+        body = _p.urlencode({
+            "position": str(campus_no).strip() + "_n",
+            "xqm": (campus_name or "").strip(),
+        }).encode("utf-8")
+        c = _conn()
+        hdrs = dict(_hdr(), **{
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Content-Length": str(len(body)),
+            "Connection": "keep-alive",
+        })
+        c.request("POST", "/student/teachingResources/freeClassroom/today",
+                  body=body, headers=hdrs)
+        resp = c.getresponse()
+        _absorb_set_cookie(resp.headers)
+        status = int(getattr(resp, "status", 0) or 0)
+        try:
+            resp.read()
+        except Exception:
+            pass
+        if status >= 300:
+            # 服务端要跳转（典型：会话失效打回登录页）。本路径不跟跳转，
+            # 直接放弃交给 urlopen 版本，保证与旧行为（自动重定向）一致。
+            raise RuntimeError("POST 需要跟随跳转，回落 urlopen")
+
+    def _post_switch():
+        try:
+            _post_switch_conn()
+        except Exception:
+            _close_conn()      # 连接状态可能已脏，丢掉再回落
+            _post_switch_urlopen()
+
+    def _get_urlopen():
+        """原 urlopen 实现原样保留（timeout 25 → 15，并补上 Set-Cookie 解析）。"""
         url = (base + "/student/teachingResources/freeClassroom/today/" +
                section_path + "?dayplus=" + str(int(dayplus)))
         req = _u.Request(url, headers=dict(_hdr(), **{"X-Requested-With": "XMLHttpRequest"}))
-        r = _u.urlopen(req, timeout=25, context=ctx)
+        r = _u.urlopen(req, timeout=15, context=ctx)
+        # ★ 旧版这里直接丢弃 Set-Cookie，JSESSIONID 轮换就丢了，这里补上。
+        _absorb_set_cookie(r.headers)
         return r.getcode(), r.read().decode("utf-8", "replace")
+
+    def _get_conn():
+        path = ("/student/teachingResources/freeClassroom/today/" +
+                section_path + "?dayplus=" + str(int(dayplus)))
+        c = _conn()
+        hdrs = dict(_hdr(), **{
+            "X-Requested-With": "XMLHttpRequest",
+            "Connection": "keep-alive",
+        })
+        c.request("GET", path, headers=hdrs)
+        resp = c.getresponse()
+        _absorb_set_cookie(resp.headers)
+        status = int(getattr(resp, "status", 0) or 0)
+        raw = resp.read()
+        if status >= 300:
+            # 交给 urlopen 版本跟跳转，才能让 _looks_like_login 正确判出 NEED_CAPTCHA
+            raise RuntimeError("GET 需要跟随跳转，回落 urlopen")
+        return status, raw.decode("utf-8", "replace")
+
+    def _get():
+        try:
+            return _get_conn()
+        except Exception:
+            _close_conn()
+            return _get_urlopen()
 
     try:
         if campus_no and need_switch:
@@ -2260,17 +2439,53 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         data = json.loads(txt)
         if "spareroomObjList" not in data:
             raise RuntimeError("空闲教室数据格式异常")
-        if campus_no and campus_name and str(data.get("curxqm") or "") != campus_name:
-            _post_switch()
-            code, txt = _get()
-            if _looks_like_login(txt):
-                raise RuntimeError("NEED_CAPTCHA")
-            data = json.loads(txt)
-        # 回写会话 cookie 并尝试落盘，供成绩/考试/后台保活复用
+        if campus_no and campus_name:
+            # 优化 3：curxqm 是「显示名」，与 UI 传的 campus_name 常常不完全一致
+            # （服务端「东院校区」vs UI「东区」），旧版严格判等 → 每次调用必然
+            # 多打一轮 POST+GET。现在：同一校区只校验一次（_CAMPUS_OK 短路），
+            # 判等放宽成包含匹配。
+            try:
+                if _CAMPUS_OK.get(base) != str(campus_no):
+                    cur = str(data.get("curxqm") or "").strip()
+                    want = (campus_name or "").strip()
+                    matched = bool(cur) and bool(want) and (
+                        cur == want or want in cur or cur in want)
+                    if matched:
+                        _CAMPUS_OK[base] = str(campus_no)
+                    else:
+                        _post_switch()
+                        code, txt = _get()
+                        if _looks_like_login(txt):
+                            raise RuntimeError("NEED_CAPTCHA")
+                        data = json.loads(txt)
+                        # 第二次仍不符也记账（阻止无限重放），但不抛错
+                        # —— 保持原「第二次不校验」的行为。
+                        _CAMPUS_OK[base] = str(campus_no)
+            except RuntimeError:
+                raise
+            except Exception:
+                # 快照/记账机制出问题时，原样回落旧逻辑：显示名严格判等
+                if str(data.get("curxqm") or "") != campus_name:
+                    _post_switch()
+                    code, txt = _get()
+                    if _looks_like_login(txt):
+                        raise RuntimeError("NEED_CAPTCHA")
+                    data = json.loads(txt)
+        # 回写会话 cookie 并尝试落盘，供成绩/考试/后台保活复用。
+        # ★ 优化 1：http.cookiejar.CookieJar 没有 requests 的 .set(name, value, domain=, path=)，
+        #   旧写法每次都抛 AttributeError 被吞掉，cookie 回写从未生效。改用 _jar_set。
+        try:
+            for k, v in (_COOKIE_SNAP.get(base) or {}).items():
+                try:
+                    _jar_set(sess.cookies, k, v, host)
+                except Exception:
+                    pass
+        except Exception:
+            pass
         try:
             for k, v in cookies.items():
                 try:
-                    sess.cookies.set(k, v, domain=host, path="/")
+                    _jar_set(sess.cookies, k, v, host)
                 except Exception:
                     pass
         except Exception:
@@ -2284,3 +2499,6 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         raise
     except Exception as e:
         raise RuntimeError("空闲教室抓取失败：%s" % (e,))
+    finally:
+        # 优化 2：复用的连接无论成败都关掉并置 None，下次调用重新握手，不泄漏 socket
+        _close_conn()

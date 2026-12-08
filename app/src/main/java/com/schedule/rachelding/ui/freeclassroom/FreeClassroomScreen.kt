@@ -90,6 +90,8 @@ import com.schedule.rachelding.ui.theme.cds.cdsTopHighlight
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import java.io.File
@@ -204,10 +206,13 @@ fun FreeClassroomScreen(
         runCatching { orderFile(campus.no).writeText(shown.joinToString("\n") { buildingKey(it) }) }
     }
 
-    fun apply(r: UrpRepository.Result<*>) {
+    suspend fun apply(r: UrpRepository.Result<*>) {
         @Suppress("UNCHECKED_CAST")
         val list = r.items as List<UrpRepository.FreeBuilding>
-        shown = sortBySaved(sortRooms(list), campus.no)
+        // 教室排序 + 读取本地拖拽顺序都要读盘，挪到 IO 线程，只把结果赋值回主线程
+        val no = campus.no
+        val sorted = withContext(Dispatchers.IO) { sortBySaved(sortRooms(list), no) }
+        shown = sorted
         totalRooms = list.sumOf { it.rooms.size }
         actualCampus = r.note.ifBlank { campus.name }
         loadedOnce = true
@@ -223,7 +228,6 @@ fun FreeClassroomScreen(
         }
         loader.loading = true
         loader.error = null
-        delay(180)
         var needSwitch = campus.no != lastCampusNo
         val attempt: suspend () -> UrpRepository.Result<*>? = {
             try {
@@ -236,11 +240,14 @@ fun FreeClassroomScreen(
         }
         // 登录后首次取数常因会话校区未初始化而失败：失败后自动改成「先 POST 切校区」再试，间隔递增
         var r: UrpRepository.Result<*>? = null
-        val delays = longArrayOf(0L, 800L, 2000L, 4000L)
+        // 0 / 600 / 1500：会话有效时第一次就能拿到；网络抖动最多再补两次。
+        // 会话失效（needsLogin）不再盲重试，直接交给下面的验证码流程。
+        val delays = longArrayOf(0L, 600L, 1500L)
         for (i in delays.indices) {
             if (delays[i] > 0) delay(delays[i])
             r = attempt()
             if (r != null && !r.needsLogin) break
+            if (r?.needsLogin == true) break
             needSwitch = true
         }
         when {

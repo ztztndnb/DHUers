@@ -116,11 +116,50 @@ class ScoreCache(context: Context) {
 
     // ── 成绩 DTO 互转 ────────────────────────────────────────────────────
 
-    fun saveScores(items: List<UrpRepository.ScoreItem>, source: String = "") {
+    /**
+     * 学期分组键。口径与 StudySections.termKey 完全一致：
+     * 只取前三段（丢掉末段培养计划序号），空值兜底「未知」。
+     *
+     * 两处必须同源 —— 否则「缓存合并」与「页面分组」会按不同维度切学期，
+     * 合并留下的组在页面上会被拆成两个 chip。
+     */
+    private fun termGroup(raw: String): String {
+        val parts = raw.split("-")
+        return if (parts.size >= 3) parts.take(3).joinToString("-") else raw.ifBlank { "未知" }
+    }
+
+    /**
+     * 保存成绩。
+     *
+     * ★ 为什么合并：教务的抓取候选里有一条只返回「本学期」（thisTermScores/index），
+     *   一旦退到它，整表覆盖会把往年学期从缓存里抹掉，用户看到的是「旧成绩消失了」。
+     *   这里按 term 组合并：本次抓到的学期整组替换，没抓到的学期整组保留。
+     *   同 term 内仍以新数据为准，所以退课成绩不会残留。
+     *
+     * merge = false 时保持老行为（整表覆盖），给确实需要清空历史的调用点留口子。
+     */
+    fun saveScores(
+        items: List<UrpRepository.ScoreItem>,
+        source: String = "",
+        merge: Boolean = true,
+    ) {
+        // 旧数据读不到（首次保存 / 反序列化失败）时 loadScores() 返回空表，等同于直接写本次结果
+        val rows: List<UrpRepository.ScoreItem> = if (merge) {
+            val (old, _) = loadScores()
+            if (old.isEmpty()) {
+                items
+            } else {
+                val newTerms = items.map { termGroup(it.term) }.toSet()
+                // 整组保留：本次没抓到的学期；整组替换：本次抓到的学期（同 term 内以新数据为准）
+                old.filter { termGroup(it.term) !in newTerms } + items
+            }
+        } else {
+            items
+        }
         save(
             KIND_SCORE,
             Snapshot(
-                items = items.map {
+                items = rows.map {
                     Row(
                         course = it.course, score = it.score, credit = it.credit,
                         gpa = it.gpa, nature = it.nature, teacher = it.teacher,
