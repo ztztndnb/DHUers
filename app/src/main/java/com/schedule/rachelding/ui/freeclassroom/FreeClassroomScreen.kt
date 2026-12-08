@@ -92,6 +92,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import java.io.File
@@ -112,6 +113,45 @@ private val SECTION_GROUPS = listOf(1..2, 3..4, 5..6, 7..8, 9..10)
 private const val TAB_CAMPUS = 0
 private const val TAB_DAY = 1
 private const val TAB_SECTION = 2
+
+/**
+ * 骨架屏兜底时间点。
+ *
+ * ★ 为什么要单独计时：骨架屏的显示条件只有 loader.loading，
+ *   而 loading 只能由「Chaquopy 那次阻塞调用返回」来复位。教务侧一次抓取要走
+ *   POST 切校区 + GET 取数据（各自还可能回落成 urlopen 再走一遍），全是最长 10s
+ *   的 socket 超时；旧代码还在外层串行补两次重试 —— 失败路径最坏能拖到几分钟，
+ *   期间界面就是一块永远脉动的灰块（实测一次 NEED_CAPTCHA 判定本身就要 11~23s）。
+ *   阻塞的 JNI 调用无法被协程中断，所以 UI 兜底必须独立于它计时。
+ */
+private const val SLOW_HINT_MS = 6_000L
+
+/** 18s 一定给结论：撤骨架屏 + 错误卡（重试 / 重新登录）。 */
+private const val LOAD_TIMEOUT_MS = 18_000L
+
+/** 兜底之后再过 1s 才让 withTimeoutOrNull 取消尝试序列，保证看门狗的文案先落地。 */
+private const val LOAD_CANCEL_MS = LOAD_TIMEOUT_MS + 1_000L
+
+/**
+ * 把抓取异常翻成能区分的文案。
+ *
+ * 旧代码 `catch (e: Exception) { null }` 把所有异常吞成同一句「读取失败，请重试」，
+ * 用户分不清是网断了、教务超时，还是会话失效该重新登录。
+ */
+private fun classroomErrorText(e: Throwable): String {
+    val m = e.message.orEmpty()
+    val low = m.lowercase()
+    return when {
+        low.contains("need_captcha") -> "教务会话已失效，请重新登录"
+        low.contains("timed out") || low.contains("timeout") || low.contains("timed_out") ->
+            "连接教务超时，请重试"
+        e is java.net.SocketTimeoutException -> "连接教务超时，请重试"
+        e is java.net.UnknownHostException || e is java.net.ConnectException -> "网络不可用，请检查网络后重试"
+        low.contains("unreachable") || low.contains("refused") -> "连接教务失败，请重试"
+        m.isBlank() -> "读取失败，请重试"
+        else -> "读取失败：" + m.take(60)
+    }
+}
 
 private fun buildingKey(b: UrpRepository.FreeBuilding): String = b.no + "|" + b.name
 
@@ -180,6 +220,8 @@ fun FreeClassroomScreen(
 
     var shown by remember { mutableStateOf<List<UrpRepository.FreeBuilding>>(emptyList()) }
     var loadedOnce by remember { mutableStateOf(false) }
+    /** 骨架屏已经等了 6s 还没结果（提示「教务响应较慢」） */
+    var slowHint by remember { mutableStateOf(false) }
     var totalRooms by remember { mutableIntStateOf(0) }
     var actualCampus by remember { mutableStateOf("") }
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
@@ -221,13 +263,22 @@ fun FreeClassroomScreen(
     }
 
     suspend fun fetchNow(force: Boolean) {
-        if (urp == null || !isTgu) return
+        if (urp == null || !isTgu) { slowHint = false; loader.loading = false; return }
         val key = "${campus.no}|$sections|$dayplus"
         if (!force) {
-            cache[key]?.let { apply(it); loader.loading = false; return }
+            cache[key]?.let { hit ->
+                // 缓存命中：先把骨架屏撤掉再铺数据，绝不让用户对着灰块等第二轮
+                slowHint = false
+                loader.error = null
+                loader.loading = false
+                apply(hit)
+                return
+            }
         }
         loader.loading = true
         loader.error = null
+        slowHint = false
+        var lastErr: String? = null
         var needSwitch = campus.no != lastCampusNo
         val attempt: suspend () -> UrpRepository.Result<*>? = {
             try {
@@ -235,23 +286,64 @@ fun FreeClassroomScreen(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
+                // 不再把异常吞成裸 null：留下最后一次的文案，超时卡才能说清是哪种失败
+                lastErr = classroomErrorText(e)
                 null
             }
         }
-        // 登录后首次取数常因会话校区未初始化而失败：失败后自动改成「先 POST 切校区」再试，间隔递增
-        var r: UrpRepository.Result<*>? = null
-        // 0 / 600 / 1500：会话有效时第一次就能拿到；网络抖动最多再补两次。
-        // 会话失效（needsLogin）不再盲重试，直接交给下面的验证码流程。
-        val delays = longArrayOf(0L, 600L, 1500L)
-        for (i in delays.indices) {
-            if (delays[i] > 0) delay(delays[i])
-            r = attempt()
-            if (r != null && !r.needsLogin) break
-            if (r?.needsLogin == true) break
-            needSwitch = true
+        // ★ 看门狗：和阻塞调用并行计时，6s 出「教务响应较慢」，18s 必给结论。
+        //   阻塞的 Chaquopy 调用不能被中断，所以 UI 的兜底不能只靠 withTimeoutOrNull。
+        var timedOut = false
+        val watchdog = scope.launch {
+            delay(SLOW_HINT_MS)
+            if (loader.loading) slowHint = true
+            delay(LOAD_TIMEOUT_MS - SLOW_HINT_MS)
+            if (loader.loading) {
+                timedOut = true
+                loader.loading = false
+                loader.error = lastErr ?: "连接教务超时，请重试"
+                slowHint = false
+            }
         }
+        var r: UrpRepository.Result<*>? = null
+        try {
+            // 到点取消整个尝试序列：不许「一次失败又补两次」把等待拖成几分钟
+            r = withTimeoutOrNull(LOAD_CANCEL_MS) {
+                var res: UrpRepository.Result<*>? = null
+                // 0 / 600 / 1500：会话有效时第一次就能拿到；网络抖动最多再补两次。
+                // 会话失效（needsLogin）不再盲重试，直接交给下面的验证码流程。
+                val delays = longArrayOf(0L, 600L, 1500L)
+                for (i in delays.indices) {
+                    if (delays[i] > 0) delay(delays[i])
+                    res = attempt()
+                    if (res != null && !res.needsLogin) break
+                    if (res?.needsLogin == true) break
+                    needSwitch = true
+                }
+                res
+            }
+        } finally {
+            watchdog.cancel()
+        }
+        if (timedOut) {
+            // 已经给过「超时」结论。阻塞调用拦不住，结果晚到时只要还有用就补上，别再点亮骨架屏。
+            val late = r
+            if (late != null && key == "${campus.no}|$sections|$dayplus") {
+                if (!late.needsLogin) {
+                    cache[key] = late
+                    apply(late)
+                    loader.error = null
+                    slowHint = false
+                } else {
+                    sheetOpen = false
+                    loader.beginLogin()
+                }
+            }
+            return
+        }
+        slowHint = false
         when {
-            r == null -> { loader.error = "读取失败，请重试"; loader.loading = false }
+            r == null -> { loader.error = lastErr ?: "读取失败，请重试"; loader.loading = false }
             r.needsLogin -> { loader.loading = false; sheetOpen = false; loader.beginLogin() }
             else -> { loader.error = null; cache[key] = r; apply(r); loader.loading = false }
         }
@@ -325,10 +417,25 @@ fun FreeClassroomScreen(
         when {
             !isTgu -> Box(Modifier.fillMaxSize().padding(horizontal = CdsLayout.gutter)) { BlockedCard(schoolName) }
 
-            loader.loading -> SkeletonList()
+            loader.loading -> Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f)) { SkeletonList() }
+                // 6s 还没结果就明说「还在等」，而不是让灰块无声脉动
+                if (slowHint) {
+                    Box(
+                        Modifier.fillMaxWidth().padding(top = CdsSpace.sm),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("教务响应较慢，正在重试…", fontSize = CdsType.caption, color = InkGray)
+                    }
+                }
+            }
 
             loader.error != null && shown.isEmpty() -> Box(Modifier.fillMaxSize().padding(horizontal = CdsLayout.gutter)) {
-                ErrorCard(loader.error!!) { scope.launch { fetchNow(true) } }
+                ErrorCard(
+                    message = loader.error!!,
+                    onRetry = { scope.launch { fetchNow(true) } },
+                    onRelogin = { sheetOpen = false; loader.beginLogin() },
+                )
             }
 
             shown.isEmpty() -> EmptyHint(if (loadedOnce) "该校区这一节次没有空闲教室" else "正在读取教务系统…")
@@ -337,7 +444,11 @@ fun FreeClassroomScreen(
                 Column(Modifier.fillMaxSize()) {
                     if (loader.error != null) {
                         Box(Modifier.padding(horizontal = CdsLayout.gutter)) {
-                            ErrorCard(loader.error!!) { scope.launch { fetchNow(true) } }
+                            ErrorCard(
+                                message = loader.error!!,
+                                onRetry = { scope.launch { fetchNow(true) } },
+                                onRelogin = { sheetOpen = false; loader.beginLogin() },
+                            )
                         }
                         Spacer(Modifier.height(CdsSpace.sm))
                     }
@@ -679,16 +790,29 @@ private fun EmptyHint(text: String) {
 }
 
 @Composable
-private fun ErrorCard(message: String, onRetry: () -> Unit) {
+private fun ErrorCard(message: String, onRetry: () -> Unit, onRelogin: (() -> Unit)? = null) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(CdsRadius.xl)).background(Color(0xFFFDECEC)).padding(CdsSpace.md),
     ) {
         Text(message, fontSize = CdsType.bodySm, color = Color(0xFFB3261E))
         Spacer(Modifier.height(CdsSpace.sm))
-        Box(
-            Modifier.clip(RoundedCornerShape(CdsRadius.lg)).background(Color(0xFFB3261E))
-                .clickable { onRetry() }.padding(horizontal = CdsSpace.md, vertical = CdsSpace.sm),
-        ) { Text("重试", fontSize = CdsType.bodySm, color = Color.White, fontWeight = FontWeight.Medium) }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CdsSpace.sm),
+        ) {
+            Box(
+                Modifier.clip(RoundedCornerShape(CdsRadius.lg)).background(Color(0xFFB3261E))
+                    .clickable { onRetry() }.padding(horizontal = CdsSpace.md, vertical = CdsSpace.sm),
+            ) { Text("重试", fontSize = CdsType.bodySm, color = Color.White, fontWeight = FontWeight.Medium) }
+            // 会话过期时「重试」只会再失败一次，这里直接给一条走验证码的路
+            if (onRelogin != null) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(CdsRadius.lg)).background(CardWhite)
+                        .border(0.5.dp, Color(0xFFB3261E), RoundedCornerShape(CdsRadius.lg))
+                        .clickable { onRelogin() }.padding(horizontal = CdsSpace.md, vertical = CdsSpace.sm),
+                ) { Text("重新登录", fontSize = CdsType.bodySm, color = Color(0xFFB3261E), fontWeight = FontWeight.Medium) }
+            }
+        }
     }
 }
 

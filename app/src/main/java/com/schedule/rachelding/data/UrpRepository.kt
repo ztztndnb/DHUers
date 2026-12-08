@@ -109,14 +109,26 @@ class UrpRepository(
     }
 
     /**
+     * 进程内是否已经把 cookie 目录注入过 Python 侧。
+     *
+     * 注入只需要一次：_COOKIE_DIR 是模块级全局量，重复 callAttr 只是白跑一次跨语言调用
+     * （每次抓取都跑一遍，等于给骨架屏再叠一层固定开销）。
+     */
+    @Volatile
+    private var storageConfigured = false
+
+    /**
      * 启动时注入 cookie 目录。必须早于任何 Python 调用，
      * 否则 urp_bridge 里 `_COOKIE_DIR` 还是 None，会话不会落盘。
+     * 进程内幂等；失败不置标记，下次调用会重试。
      */
     fun configureStorage() {
+        if (storageConfigured) return
         runCatching {
             ensurePython()
             Python.getInstance().getModule("urp_bridge")
                 .callAttr("configure", cookieDir.absolutePath)
+            storageConfigured = true
         }
     }
 
@@ -717,8 +729,11 @@ class UrpRepository(
                 .callAttr("free_classroom_fetch", "", campusNo, campusName, sections, dayplus, needSwitch)
                 .toJava(String::class.java)
         } catch (e: Exception) {
+            // Chaquopy 把 Python 的 RuntimeError 包成 PyException，message 就是
+            // "NEED_CAPTCHA"（有时会带上 traceback 前缀），所以只能 contains、不能判等；
+            // 这里也不能再降级成「普通失败」，否则会话失效会被吞成网络错误。
             val msg = e.message.orEmpty()
-            if (msg.contains("NEED_CAPTCHA")) null else throw e
+            if (msg.contains("NEED_CAPTCHA", ignoreCase = true)) null else throw e
         }
         if (raw.isNullOrBlank()) {
             return@withContext Result(emptyList(), note = "需要登录教务系统", needsLogin = true)

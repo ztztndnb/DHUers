@@ -2210,7 +2210,8 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
       否则会出现「验证码输完登录成功，但请求仍被判未登录 → 反复弹验证码」。
     ★ POST 切校区与 GET 取数据都用标准库、共用同一份 cookie，Set-Cookie 自动并入。
       会话失效（返回登录页）时抛 NEED_CAPTCHA，Kotlin 侧据此弹一次验证码。
-    ★ 超时一律 15s：教务站实测可达性差，25s 会让失败路径最坏拖到 200s。
+    ★ 超时一律 10s：教务实测「无会话」单次就要 11~23s（POST 切校区 + GET 各一轮
+      再加上回落 urlopen 的第二轮），10s 能把最坏路径压到 40s 内，剩下的交给 UI 兜底。
     """
     import urllib.request as _u
     import urllib.parse as _p
@@ -2336,7 +2337,7 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
                 port = int(p)
             else:
                 name, port = host_hdr, 443
-            conn = _hc.HTTPSConnection(name, port, timeout=15, context=ctx)
+            conn = _hc.HTTPSConnection(name, port, timeout=10, context=ctx)
         return conn
 
     def _close_conn():
@@ -2349,7 +2350,7 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         conn = None
 
     def _post_switch_urlopen():
-        """原 urlopen 实现原样保留（只把 timeout 25 → 15，并补记 Set-Cookie）。"""
+        """原 urlopen 实现原样保留（只把 timeout 25 → 10，并补记 Set-Cookie）。"""
         data = _p.urlencode({
             "position": str(campus_no).strip() + "_n",
             "xqm": (campus_name or "").strip(),
@@ -2357,7 +2358,7 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         req = _u.Request(base + "/student/teachingResources/freeClassroom/today", data=data,
                          headers=dict(_hdr(), **{"Content-Type": "application/x-www-form-urlencoded"}),
                          method="POST")
-        resp = _u.urlopen(req, timeout=15, context=ctx)
+        resp = _u.urlopen(req, timeout=10, context=ctx)
         _absorb_set_cookie(resp.headers)
         resp.read()
 
@@ -2398,7 +2399,7 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         url = (base + "/student/teachingResources/freeClassroom/today/" +
                section_path + "?dayplus=" + str(int(dayplus)))
         req = _u.Request(url, headers=dict(_hdr(), **{"X-Requested-With": "XMLHttpRequest"}))
-        r = _u.urlopen(req, timeout=15, context=ctx)
+        r = _u.urlopen(req, timeout=10, context=ctx)
         # ★ 旧版这里直接丢弃 Set-Cookie，JSESSIONID 轮换就丢了，这里补上。
         _absorb_set_cookie(r.headers)
         return r.getcode(), r.read().decode("utf-8", "replace")
