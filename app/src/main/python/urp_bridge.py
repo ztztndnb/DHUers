@@ -68,8 +68,10 @@ _SESSIONS = {}
 # CookieJar 的写回在部分实现下不可靠，_hdr() 优先用这份快照拼 Cookie 头。
 _COOKIE_SNAP = {}
 
-# 已确认切到的校区（base_url -> campus_no），避免每次都用显示名做严格判等导致重复 POST。
-_CAMPUS_OK = {}
+# ★ 这里曾有一个 _CAMPUS_OK 缓存（base_url -> campus_no），用来「切过一次就不再校验」。
+#   已彻底删除：教务的服务端会话会被其它调用（切校区 / 成绩 / 座位）改掉，
+#   一旦短路校验，就会出现「请求东区、返回北区数据、result=ok」这种静默错配
+#   （真机 fc_timing.log 实测过两次）。现在每次 GET 后都校验 curxqm，见 free_classroom_fetch。
 
 # 免证书 SSLContext 只建一次（原来每次调用都重建，白白重载 CA 与上下文）。
 # 15s：教务站实测可达性差，25s 会让失败路径最坏拖到 200s。
@@ -2351,6 +2353,29 @@ def free_classroom_probe(base_url: str = ""):
     return json.dumps({"state": state, "detail": detail}, ensure_ascii=False)
 
 
+def _campus_name_match(cur: str, want: str) -> bool:
+    """curxqm（服务端当前校区显示名）与 UI 传入的校区名是否指同一个校区。
+
+    ★ 为什么不严格判等：服务端「东院校区」vs UI「东区」这种写法差异会命中，
+      严格判等就会每次调用都多打一轮 POST+GET。
+    ★ 为什么判等之后还要去掉「…院校区 / …校区」后缀再比一次：
+      「东区」并不是「东院校区」的子串（中间隔着「院」字），纯双向包含会漏；
+      去掉后缀后剩「东」，再用双向包含比较，仍要求校区简称对得上，
+      所以不会把「北区」误认成「东区」（「北」不在「东区」里）。
+    """
+    c = (cur or "").strip()
+    w = (want or "").strip()
+    if not c or not w:
+        return False
+    if c == w or w in c or c in w:
+        return True
+    for suf in ("院校区", "学校区", "校区"):
+        if c.endswith(suf):
+            base = c[: -len(suf)].strip()
+            return bool(base) and (base == w or base in w or w in base)
+    return False
+
+
 def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: str = "",
                          sections: str = "1,2", dayplus: int = 0, need_switch: bool = True):
     """返回 JSON 字符串；会话失效抛 NEED_CAPTCHA。
@@ -2360,7 +2385,10 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
       否则会出现「验证码输完登录成功，但请求仍被判未登录 → 反复弹验证码」。
     ★ POST 切校区与 GET 取数据都用标准库、共用同一份 cookie，Set-Cookie 自动并入。
       会话失效（返回登录页）时抛 NEED_CAPTCHA，Kotlin 侧据此弹一次验证码。
-    ★ 超时一律 8s：教务站正常响应 1~3 秒，8 秒足够；压短是为了让失败尽快暴露。
+    ★ 超时 15s：教务站正常响应 1~3 秒，但「切校区」这一跳在北区实测要 8094ms
+      （见 fc_timing.log 真机样本）。原来给 8s，正好卡在刀口上：北区连续失败两次
+      （8189ms / 8194ms 超时），第三次才过，总耗时反而到 24.5s；给 15s 一次就过（8.1s）。
+      压短超时只在「真的连不上」时才省时间，遇到 8~9 秒的慢跳只会把一次成功拆成三次。
       旧版的连接复用路径失败即回落，会让单次调用变成 4 跳 × 10s ≈ 40s（真机实测
       就是这个量级），已在 _post_switch / _get 里停用，见那里的注释。
     ★ 每次调用把耗时写一行 JSON 到 <cookie 目录>/fc_timing.log（见 _fc_log），
@@ -2373,7 +2401,8 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
     section_path = (sections or "1,2").strip() or "1,2"
     t_all = time.time()
     # 耗时记账：一次调用可能打多跳（首次 POST 切校区 / 二次 POST / GET），全部累加
-    stat = {"posts": 0, "post_ms": 0, "post2_ms": 0, "get_ms": 0, "via": ""}
+    stat = {"posts": 0, "post_ms": 0, "post2_ms": 0, "get_ms": 0, "via": "",
+            "campus_mismatch": ""}
     result_tag = "ok"
     cur_name = ""
 
@@ -2472,8 +2501,10 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         conn = None
 
     def _post_switch_urlopen():
-        """原 urlopen 实现原样保留（timeout 25 → 8，并补记 Set-Cookie）。"""
-        # 8s 的依据：教务站正常响应 1~3 秒；超时只是为了不让失败路径拖长
+        """原 urlopen 实现原样保留（timeout 25 → 15，并补记 Set-Cookie）。"""
+        # 15s 的依据：北区切校区实测 8094ms 才成功，给 8s 会卡在刀口上必失败
+        # （fc_timing.log 里连着两条 8189 / 8194ms 超时，第三次才过，总耗时 24.5s）。
+        # 单次抓取时间上限仍是可控的：POST + GET 各 15s，最坏 30s 有结论。
         data = _p.urlencode({
             "position": str(campus_no).strip() + "_n",
             "xqm": (campus_name or "").strip(),
@@ -2481,7 +2512,7 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         req = _u.Request(base + "/student/teachingResources/freeClassroom/today", data=data,
                          headers=dict(_hdr(), **{"Content-Type": "application/x-www-form-urlencoded"}),
                          method="POST")
-        resp = _u.urlopen(req, timeout=8, context=ctx)
+        resp = _u.urlopen(req, timeout=15, context=ctx)
         _absorb_set_cookie(resp.headers)
         resp.read()
 
@@ -2525,13 +2556,14 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         _post_switch_urlopen()
 
     def _get_urlopen():
-        """原 urlopen 实现原样保留（timeout 25 → 8，并补上 Set-Cookie 解析）。"""
-        # 8s 的依据同 POST：教务站正常 1~3 秒，超时只为让失败尽快暴露
+        """原 urlopen 实现原样保留（timeout 25 → 15，并补上 Set-Cookie 解析）。"""
+        # 15s 的依据同 POST：北区切校区实测 8094ms，8s 卡在刀口上必失败；
+        # 探活 free_classroom_probe 仍然只用 3s —— 它必须快，不能跟着放宽。
         stat["via"] = "urlopen"
         url = (base + "/student/teachingResources/freeClassroom/today/" +
                section_path + "?dayplus=" + str(int(dayplus)))
         req = _u.Request(url, headers=dict(_hdr(), **{"X-Requested-With": "XMLHttpRequest"}))
-        r = _u.urlopen(req, timeout=8, context=ctx)
+        r = _u.urlopen(req, timeout=15, context=ctx)
         # ★ 旧版这里直接丢弃 Set-Cookie，JSESSIONID 轮换就丢了，这里补上。
         _absorb_set_cookie(r.headers)
         return r.getcode(), r.read().decode("utf-8", "replace")
@@ -2596,37 +2628,31 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         if "spareroomObjList" not in data:
             raise RuntimeError("空闲教室数据格式异常")
         if campus_no and campus_name:
-            # 优化 3：curxqm 是「显示名」，与 UI 传的 campus_name 常常不完全一致
-            # （服务端「东院校区」vs UI「东区」），旧版严格判等 → 每次调用必然
-            # 多打一轮 POST+GET。现在：同一校区只校验一次（_CAMPUS_OK 短路），
-            # 判等放宽成包含匹配。
-            try:
-                if _CAMPUS_OK.get(base) != str(campus_no):
-                    cur = str(data.get("curxqm") or "").strip()
-                    want = (campus_name or "").strip()
-                    matched = bool(cur) and bool(want) and (
-                        cur == want or want in cur or cur in want)
-                    if matched:
-                        _CAMPUS_OK[base] = str(campus_no)
-                    else:
-                        _timed_post()
-                        code, txt = _timed_get()
-                        if _looks_like_login(txt):
-                            raise RuntimeError("NEED_CAPTCHA")
-                        data = json.loads(txt)
-                        # 第二次仍不符也记账（阻止无限重放），但不抛错
-                        # —— 保持原「第二次不校验」的行为。
-                        _CAMPUS_OK[base] = str(campus_no)
-            except RuntimeError:
-                raise
-            except Exception:
-                # 快照/记账机制出问题时，原样回落旧逻辑：显示名严格判等
-                if str(data.get("curxqm") or "") != campus_name:
-                    _timed_post()
-                    code, txt = _timed_get()
-                    if _looks_like_login(txt):
-                        raise RuntimeError("NEED_CAPTCHA")
+            # curxqm 是「显示名」，与 UI 传的 campus_name 常常不完全一致
+            # （服务端「东院校区」vs UI「东区」），所以判等放宽成包含匹配。
+            # ★ 这里必须**每次 GET 后都校验**：教务的服务端会话会被其它调用
+            #   （切校区 / 成绩 / 座位）改掉，一旦「切过一次就永久跳过校验」，
+            #   就会出现「请求东区、返回北区数据、result=ok」的静默错配
+            #   （真机 fc_timing.log 实测两次）。旧版的 _CAMPUS_OK 短路已删除。
+            cur = str(data.get("curxqm") or "").strip()
+            want = (campus_name or "").strip()
+            matched = _campus_name_match(cur, want)
+            if not matched:
+                # 不符就重切一次（POST 改服务端会话 + GET 重新取数）
+                _timed_post()
+                code, txt = _timed_get()
+                if _looks_like_login(txt):
+                    raise RuntimeError("NEED_CAPTCHA")
+                try:
                     data = json.loads(txt)
+                except Exception:
+                    raise RuntimeError("空闲教室数据格式异常")
+                # 第二次仍不符：不再重放（防止无限），但要记进 fc_timing.log，
+                # 便于线上判断是不是服务端连着返回错校区。
+                cur2 = str(data.get("curxqm") or "").strip()
+                if cur2 and not _campus_name_match(cur2, want):
+                    stat["campus_mismatch"] = cur2
+            cur_name = str(data.get("curxqm") or "").strip()
         # 服务端返回的校区名：与传入的 campus_name 对比就能看出二次 POST 是否触发
         cur_name = str(data.get("curxqm") or "").strip()
 
@@ -2682,4 +2708,6 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
             "result": result_tag,
             "curxqm": cur_name,
             "posts": int(stat["posts"]),
+            # 非空 = 重切一次后服务端仍给别的校区（线上排查错配只看这个字段）
+            "campus_mismatch": stat.get("campus_mismatch", ""),
         })

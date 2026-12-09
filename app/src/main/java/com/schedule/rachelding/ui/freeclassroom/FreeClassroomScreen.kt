@@ -233,6 +233,24 @@ fun FreeClassroomScreen(
     var loadedOnce by remember { mutableStateOf(false) }
     /** 骨架屏已经等了 6s 还没结果（提示「教务响应较慢」） */
     var slowHint by remember { mutableStateOf(false) }
+    /**
+     * 正在刷新，但屏幕上已经有上一次的结果。
+     *
+     * ★ 为什么不复用 [UrpLoader.loading]：loading = true 会盖骨架屏，用户切个节次
+     *   就被清屏重等一次；而旧数据（同校区、同一天）其实还能看。改成保留列表 +
+     *   顶部一行「正在刷新…」，体验上连续得多。
+     * ★ 切校区不适用：旧数据是别的校区的教室，保留会误导，仍然清空并盖骨架屏。
+     */
+    var refreshing by remember { mutableStateOf(false) }
+    /**
+     * 抓取序号守卫。
+     *
+     * ★ Chaquopy 那次阻塞调用无法被协程取消，旧请求一定会跑完并「晚到」；
+     *   没有守卫时，晚到的旧结果会把新筛选的结果覆盖掉（真机日志里同一时刻
+     *   有多条并发抓取互相踩 session）。每次进入抓取 ++，回来时对不上就只写缓存、
+     *   不碰任何界面状态。
+     */
+    var fetchSeq by remember { mutableIntStateOf(0) }
     var totalRooms by remember { mutableIntStateOf(0) }
     var actualCampus by remember { mutableStateOf("") }
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
@@ -352,14 +370,23 @@ fun FreeClassroomScreen(
     }
 
     suspend fun fetchNow(force: Boolean) {
-        if (urp == null || !isTgu) { slowHint = false; loader.loading = false; return }
+        if (urp == null || !isTgu) {
+            slowHint = false
+            refreshing = false
+            loader.loading = false
+            return
+        }
         val key = "${campus.no}|$sections|$dayplus"
+        // ★ 序号守卫：本次抓取的编号。阻塞的 Chaquopy 调用取消不掉，旧请求一定会晚到；
+        //   回来时 seq != fetchSeq 就说明用户已经换了筛选，结果只写缓存、不碰界面。
+        val seq = ++fetchSeq
         if (!force) {
             cache[key]?.let { hit ->
                 // 缓存命中：先把骨架屏撤掉再铺数据，绝不让用户对着灰块等第二轮
                 slowHint = false
                 loader.error = null
                 loader.loading = false
+                refreshing = false
                 apply(hit)
                 return
             }
@@ -368,36 +395,54 @@ fun FreeClassroomScreen(
         //   当前校区，之后再算就永远是 false —— 而服务端会话其实还停在上一个校区。
         var needSwitch = campus.no != lastCampusNo
 
+        // ★ 切校区：旧数据是别的校区的教室，保留会误导（真机上就出现过「请求东区
+        //   却看到北区楼栋」），所以清空、走骨架屏。只换节次/日期时不动 shown。
+        if (needSwitch) {
+            shown = emptyList()
+            totalRooms = 0
+            actualCampus = ""
+            expanded.clear()
+        }
+
         // 磁盘缓存：进程重启后内存 cache 是空的，这里先秒出旧数据，再在后台静默刷新。
         // force（用户主动点刷新）不读缓存，保持「点刷新就是真的去拿新的」。
-        var shownFromDisk = false
         if (!force) {
             readDiskCache(key)?.let { cached ->
                 slowHint = false
                 loader.error = null
                 loader.loading = false
                 apply(cached)
-                shownFromDisk = true
             }
         }
-        // 有磁盘缓存就直接显示数据、不再盖骨架屏；没有才走骨架屏
-        if (!shownFromDisk) loader.loading = true
+        // ★ 有旧数据（上一次的结果 / 磁盘缓存）就保留它，只在顶部提示「正在刷新…」；
+        //   真的没有东西可显示时才盖骨架屏，避免「切个节次就清屏重等」。
+        if (shown.isEmpty()) {
+            loader.loading = true
+            refreshing = false
+        } else {
+            loader.loading = false
+            refreshing = true
+        }
         loader.error = null
         slowHint = false
 
         // ★ 先花 3 秒探活：会话失效时立刻弹验证码，不用等完整抓取的两跳超时。
-        //   只在首次抓取（非 force 重试）时探活，重试路径不再多等 3 秒；
-        //   探活本身抛异常一律当「会话可用」继续抓，绝不因为探活失败误弹验证码。
+        //   只在首次抓取（非 force 重试）时探活，重试路径不再多等 3 秒。
+        //   ★ 三种结论分开处理：只有 NEED_LOGIN（确实被打回登录页）才弹验证码；
+        //     ERROR（网络不通 / 超时 / 探活自身异常）继续抓，让抓取自己失败走重试卡。
+        //     旧版把 Boolean=false 一律当会话失效，网络抖一下就误弹验证码框。
         if (!force) {
-            val alive = try {
+            val state = try {
                 urp.probeFreeClassroom()
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                true
+                UrpRepository.ProbeState.ERROR
             }
-            if (!alive) {
+            if (state == UrpRepository.ProbeState.NEED_LOGIN) {
+                if (seq != fetchSeq) return
                 loader.loading = false
+                refreshing = false
                 sheetOpen = false
                 loader.beginLogin()
                 return
@@ -417,14 +462,18 @@ fun FreeClassroomScreen(
         }
         // ★ 看门狗：和阻塞调用并行计时，6s 出「教务响应较慢」，18s 必给结论。
         //   阻塞的 Chaquopy 调用不能被中断，所以 UI 的兜底不能只靠 withTimeoutOrNull。
+        //   ★ 判定条件带上 refreshing：保留旧数据刷新时 loader.loading 是 false，
+        //     只看 loading 会让「正在刷新…」永远转下去、18s 也给不出结论。
+        //   ★ 每次都先比 seq：用户已经换了筛选时，旧请求的看门狗不许去改界面。
         var timedOut = false
         val watchdog = scope.launch {
             delay(SLOW_HINT_MS)
-            if (loader.loading) slowHint = true
+            if (seq == fetchSeq && (loader.loading || refreshing)) slowHint = true
             delay(LOAD_TIMEOUT_MS - SLOW_HINT_MS)
-            if (loader.loading) {
+            if (seq == fetchSeq && (loader.loading || refreshing)) {
                 timedOut = true
                 loader.loading = false
+                refreshing = false
                 loader.error = lastErr ?: "连接教务超时，请重试"
                 slowHint = false
             }
@@ -449,27 +498,41 @@ fun FreeClassroomScreen(
         } finally {
             watchdog.cancel()
         }
+        val res = r
         if (timedOut) {
             // 已经给过「超时」结论。阻塞调用拦不住，结果晚到时只要还有用就补上，别再点亮骨架屏。
-            val late = r
-            if (late != null && key == "${campus.no}|$sections|$dayplus") {
-                if (!late.needsLogin) {
-                    cache[key] = late
-                    apply(late)
-                    loader.error = null
-                    slowHint = false
+            if (res != null) {
+                if (res.needsLogin) {
+                    if (seq == fetchSeq) {
+                        loader.loading = false
+                        refreshing = false
+                        sheetOpen = false
+                        loader.beginLogin()
+                    }
                 } else {
-                    sheetOpen = false
-                    loader.beginLogin()
+                    // 缓存永远写（旧 key 的缓存同样有价值），界面状态只在仍是最新请求时改
+                    cache[key] = res
+                    if (seq == fetchSeq) {
+                        apply(res)
+                        loader.error = null
+                        slowHint = false
+                        refreshing = false
+                        loader.loading = false
+                    }
                 }
             }
             return
         }
         slowHint = false
+        if (seq != fetchSeq) {
+            // ★ 旧请求晚到：不碰 loading / refreshing / shown / error，只把结果塞进自己的缓存
+            if (res != null && !res.needsLogin) cache[key] = res
+            return
+        }
         when {
-            r == null -> { loader.error = lastErr ?: "读取失败，请重试"; loader.loading = false }
-            r.needsLogin -> { loader.loading = false; sheetOpen = false; loader.beginLogin() }
-            else -> { loader.error = null; cache[key] = r; apply(r); loader.loading = false }
+            res == null -> { loader.error = lastErr ?: "读取失败，请重试"; loader.loading = false; refreshing = false }
+            res.needsLogin -> { loader.loading = false; refreshing = false; sheetOpen = false; loader.beginLogin() }
+            else -> { loader.error = null; cache[key] = res; apply(res); loader.loading = false; refreshing = false }
         }
     }
 
@@ -535,6 +598,16 @@ fun FreeClassroomScreen(
                 }
             }
             Spacer(Modifier.height(CdsSpace.sm))
+            // ★ 切换节次/日期时保留上一次的列表，只在这里说一句「正在刷新…」，
+            //   不再整屏盖骨架；样式与下面骨架屏里的「教务响应较慢」一致。
+            if (refreshing) {
+                Box(
+                    Modifier.fillMaxWidth().padding(horizontal = CdsLayout.gutter),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("正在刷新…", fontSize = CdsType.caption, color = InkGray)
+                }
+            }
         }
 
         // ── 列表区（切筛选时骨架屏，避免「等待→突然改变」）

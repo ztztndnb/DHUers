@@ -707,27 +707,48 @@ class UrpRepository(
     // ── 空闲教室 ─────────────────────────────────────────────────────────
 
     /**
+     * 轻量探活的三种结论。
+     *
+     * ★ 为什么要分三种而不是 Boolean：旧版 `Boolean` 把「网络错误/超时」也算成
+     *   `false`，调用方一律当「会话失效」去弹验证码框 —— 明明是教务连不上，
+     *   用户却被要求输验证码，输完还是失败。现在只有明确被重定向到登录页
+     *   才算 [NEED_LOGIN]，其余错误一律 [ERROR]：让抓取自己失败、走重试卡。
+     */
+    enum class ProbeState {
+        /** 会话可用，可以放心去抓 */
+        OK,
+
+        /** 被重定向到登录页 / 返回登录页 HTML：会话真的失效了，该弹验证码 */
+        NEED_LOGIN,
+
+        /** 探活本身出错（网络、超时、Python 异常、返回不是 JSON）：结论未知 */
+        ERROR,
+    }
+
+    /**
      * 轻量探活：3 秒内判断会话是否可用，避免为了弹验证码白等十几秒。
      *
      * Python 侧 [urp_bridge.free_classroom_probe] 只 GET 一次空闲教室首页
      * （timeout=3），靠「有没有被打回登录页」判断会话死活：不取数据、不切校区、
      * 不解析 JSON，所以它比 [fetchFreeClassroom] 便宜一个数量级。
      *
-     * 返回 `true` = 会话可用（可以放心去抓），`false` = 需要登录或出错。
-     *
-     * ★ 探活本身异常（Python 没起来、返回不是 JSON、调用超时）一律当「可用」：
-     *   探活只是优化项，绝不能因为探活失败就误弹验证码框。
+     * ★ 探活自身异常（Python 没起来、返回不是 JSON、调用超时）返回 [ProbeState.ERROR]，
+     *   调用方按「结论未知，继续抓」处理：探活只是优化项，绝不能因为探活失败就误弹验证码框。
      */
-    suspend fun probeFreeClassroom(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun probeFreeClassroom(): ProbeState = withContext(Dispatchers.IO) {
         runCatching { configureStorage() }
         try {
             ensurePython()
             val raw = Python.getInstance().getModule("urp_bridge")
                 .callAttr("free_classroom_probe", "")
                 .toJava(String::class.java)
-            JSONObject(raw.orEmpty()).optString("state").equals("ok", ignoreCase = true)
+            when (JSONObject(raw.orEmpty()).optString("state").lowercase()) {
+                "ok" -> ProbeState.OK
+                "need_login" -> ProbeState.NEED_LOGIN
+                else -> ProbeState.ERROR
+            }
         } catch (e: Exception) {
-            true
+            ProbeState.ERROR
         }
     }
 
