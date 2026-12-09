@@ -167,11 +167,6 @@ fun ScheduleScreen(
     xuexitongModel: XuexitongViewModel,
     /** 梧州（青果）仓库；只有金智后端才会用到，调课通知从这里取 */
     wzzy: com.schedule.rachelding.data.WzzyRepository? = null,
-    /**
-     * 页面级液态玻璃采样源（`MainScaffold` 里那个，底栏也用它）。
-     * 只有课程编辑弹层要真玻璃时才用到；不传就退回磨砂。
-     */
-    pageBackdrop: Backdrop? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val xuexitong by xuexitongModel.state.collectAsStateWithLifecycle()
@@ -895,12 +890,10 @@ fun ScheduleScreen(
 
     // 课程信息编辑弹层。
     // 它是 ModalBottomSheet（独立窗口，但铺满屏幕），放在 detailCourse 块之外：
-    // 放在里面会随详情 sheet 一起被销毁。采样源用页面级 backdrop，
-    // 玻璃材质与底栏完全一致。
+    // 放在里面会随详情 sheet 一起被销毁。
     editingCourse?.let { editing ->
         CourseEditDialog(
             course = editing,
-            backdrop = pageBackdrop,
             onDismiss = { editingCourse = null },
             onSave = { custom ->
                 viewModel.saveCustomCourse(custom)

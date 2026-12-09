@@ -92,6 +92,10 @@ internal fun GlassDialog(
  * [liquidGlass] 非 null：和底栏 (`GlassTabBar`) 完全同一套 `liquidGlassSurface` ——
  * 真实背景采样（vibrancy + blur + SDF 折射）+ 受光面高光 + GlassEdge 细边。
  * 调用方负责传一个「和本弹层窗口原点一致」的 backdrop（见各调用点注释）。
+ *
+ * ※ 现状（课程编辑实机评估后回退）：`CourseEditDialog` 试过这条玻璃路径，
+ *   实机看过之后决定回到磨砂，现在不传本参数。本分支作为组件能力保留，
+ *   以后其他弹窗若要用，需重新在真机上确认观感（尤其表单密集的可读性）。
  */
 @Composable
 internal fun GlassDialogPanel(

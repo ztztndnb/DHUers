@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.Backdrop
 import com.schedule.rachelding.data.model.CourseBlock
 import com.schedule.rachelding.data.model.CustomCourse
 import com.schedule.rachelding.ui.common.GlassDialogButton
@@ -61,8 +60,9 @@ import com.schedule.rachelding.ui.theme.cds.CdsType
  *
  * 形态：`ModalBottomSheet`（表单可滚、按钮固定底部）。
  *
- * @param backdrop 页面级液态玻璃采样源（`MainScaffold` 那个，底栏也是用它）。
- *   传进来就渲染成和底栏同一套真实玻璃；传 null 退回磨砂底色。
+ * 材质：磨砂（`GlassDialogPanel` 不传 `liquidGlass`）。
+ * 上一版试过「和底栏同一套真实背景采样玻璃」，实机评估后决定回退磨砂，
+ * 原因与结论记在 `GlassDialog.kt` 的 `liquidGlass` 注释里。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,7 +70,6 @@ fun CourseEditDialog(
     course: CourseBlock,
     onDismiss: () -> Unit,
     onSave: (CustomCourse) -> Unit,
-    backdrop: Backdrop? = null,
 ) {
     var name by remember { mutableStateOf(course.name) }
     var teacher by remember { mutableStateOf(course.teacher) }
@@ -152,8 +151,7 @@ fun CourseEditDialog(
                 modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.94f),
                 shape = shape,
                 handle = { BottomSheetDefaults.DragHandle() },
-                // 真实液态玻璃：采样源就是底栏用的那个 backdrop（同一个对象、同一套材质）。
-                liquidGlass = backdrop,
+                // 材质走磨砂默认分支：不传 liquidGlass（玻璃版实机评估后已回退）。
                 // ★ 「抽搐」的修法：内容区不再吃平台 overscroll。
                 //   滚到底继续上滑时，位移依次经过
                 //     onPreScroll(sheet) → scrollBy(内容) → onPostScroll(sheet) → overscroll
