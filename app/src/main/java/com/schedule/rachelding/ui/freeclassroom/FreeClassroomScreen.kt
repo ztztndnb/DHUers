@@ -167,16 +167,30 @@ private fun classroomErrorText(e: Throwable): String {
 private fun buildingKey(b: UrpRepository.FreeBuilding): String = b.no + "|" + b.name
 
 /** 楼内教室：先按区（A/B/C…，无字母的排最后），区内按楼层从低到高，再按教室号升序 */
+private fun sortRoomRows(rooms: List<UrpRepository.FreeRoom>): List<UrpRepository.FreeRoom> =
+    rooms.sortedWith(
+        compareBy(
+            { r -> r.classroom.takeWhile { it.isLetter() }.uppercase().ifEmpty { "~" } }, // 区：A→B→C…，无字母最后
+            { r -> r.floor.toIntOrNull() ?: 0 },                                            // 楼层 1→2→3→4
+            { r -> r.classroom },                                                          // 同区同层按教室号
+        )
+    )
+
+/** 整个列表逐栋排序（全量路径用；单栋懒加载用 [sortRoomRows]） */
 private fun sortRooms(list: List<UrpRepository.FreeBuilding>): List<UrpRepository.FreeBuilding> =
-    list.map { b ->
-        b.copy(rooms = b.rooms.sortedWith(
-            compareBy(
-                { r -> r.classroom.takeWhile { it.isLetter() }.uppercase().ifEmpty { "~" } }, // 区：A→B→C…，无字母最后
-                { r -> r.floor.toIntOrNull() ?: 0 },                                            // 楼层 1→2→3→4
-                { r -> r.classroom },                                                          // 同区同层按教室号
-            )
-        ))
-    }
+    list.map { b -> b.copy(rooms = sortRoomRows(b.rooms)) }
+
+/** 单栋教室缓存键：校区|楼栋|节次|日期（任一维度变了都得重新拉） */
+private fun roomCacheKey(campusNo: String, buildingNo: String, sections: String, dayplus: Int) =
+    "$campusNo|$buildingNo|$sections|$dayplus"
+
+/**
+ * 展开到第几栋就回落「一次拉全量」。
+ *
+ * ★ 为什么不是一直按栋拉：单栋 188~246ms 确实比全量便宜，但那是第一栋；
+ *   用户要是挨个展开十几栋，累计就是三四秒，反而不如一次全量（实测全量 966ms）。
+ */
+private const val LAZY_EXPAND_LIMIT = 4
 private fun dayLabel(dayplus: Int): String = DAY_OPTIONS.firstOrNull { it.first == dayplus }?.second ?: "今天"
 private fun groupShort(r: IntRange): String = "${r.first}-${r.last}"
 
@@ -256,6 +270,19 @@ fun FreeClassroomScreen(
     val expanded = remember { mutableStateMapOf<String, Boolean>() }
     val cache = remember { mutableStateMapOf<String, UrpRepository.Result<*>>() }
     var lastCampusNo by remember { mutableStateOf<String?>(null) }
+
+    /** 楼栋占位缓存：校区号 -> 只有编号名字、没有教室的楼栋（切节次/日期不用重拉这张表） */
+    val buildingCache = remember { mutableStateMapOf<String, List<UrpRepository.FreeBuilding>>() }
+    /** 单栋教室缓存，键见 [roomCacheKey] */
+    val roomCache = remember { mutableStateMapOf<String, List<UrpRepository.FreeRoom>>() }
+    /** 正在拉取的楼栋编号（该栋内部显示一个小 loading，不影响其它栋） */
+    val loadingBuildings = remember { mutableStateMapOf<String, Boolean>() }
+    /** 本次 (校区,节次,日期) 下展开过的楼栋；达到 [LAZY_EXPAND_LIMIT] 就用一次全量替换整个列表 */
+    val expandedBuildings = remember { mutableStateMapOf<String, Boolean>() }
+    /** true = 屏幕上只有楼栋占位、教室按栋懒加载；false = 已经拿过全量 */
+    var lazyMode by remember { mutableStateOf(true) }
+    /** 当前 shown 的楼栋表属于哪个校区（null = 没有楼栋表，或已经是全量结果） */
+    var listCampus by remember { mutableStateOf<String?>(null) }
 
     var sheetOpen by remember { mutableStateOf(false) }
     var sheetTab by remember { mutableIntStateOf(TAB_CAMPUS) }
@@ -367,9 +394,22 @@ fun FreeClassroomScreen(
         loadedOnce = true
         expanded.clear()
         lastCampusNo = campus.no
+        // 全量结果铺下来了：懒加载状态清干净，后续切节次/日期走原来的全量路径
+        lazyMode = false
+        listCampus = null
+        expandedBuildings.clear()
+        loadingBuildings.clear()
     }
 
-    suspend fun fetchNow(force: Boolean) {
+    /**
+     * 拉**全量**（该校区所有教学楼的空闲教室）。
+     *
+     * 老路径原样保留：切校区不再走它，但它仍是三条路线的兜底 ——
+     *   ① 楼栋表拿不到（会话半失效 / 接口异常）时回落它，避免把用户丢在空列表上；
+     *   ② 用户在同一筛选下展开到第 [LAZY_EXPAND_LIMIT] 栋时，用它一次性替换整个列表；
+     *   ③ 已经处于全量模式时，切节次/日期仍走它。
+     */
+    suspend fun loadFull(force: Boolean) {
         if (urp == null || !isTgu) {
             slowHint = false
             refreshing = false
@@ -536,9 +576,187 @@ fun FreeClassroomScreen(
         }
     }
 
+    /** 把楼栋占位表铺到屏幕上：只有编号和名字，每栋「点击展开」才去查教室。 */
+    fun installBuildings(list: List<UrpRepository.FreeBuilding>, note: String) {
+        shown = list
+        totalRooms = 0
+        actualCampus = note
+        loadedOnce = true
+        expanded.clear()
+        expandedBuildings.clear()
+        loadingBuildings.clear()
+        lazyMode = true
+        listCampus = campus.no
+        // ★ 这一步**没有 POST**（楼栋表是纯 GET，xqh 参数直接生效），所以服务端会话
+        //   还停在上一个校区 / 上一栋楼：把 lastCampusNo 清掉，保证下一次单栋查询
+        //   一定重新 POST 一次 position，而不是假设会话已经切好了。
+        lastCampusNo = null
+    }
+
+    /**
+     * 只拉楼栋列表（实测约 70ms / 2KB），铺成「点击展开」的占位列表。
+     *
+     * 拿不到楼栋表时回落 [loadFull]：宁可慢一次，也别让用户对着空列表，
+     * 更不能把「楼栋表接口挂了」显示成「该校区没有空闲教室」。
+     */
+    suspend fun loadBuildingsNow(force: Boolean) {
+        if (urp == null || !isTgu) {
+            slowHint = false
+            refreshing = false
+            loader.loading = false
+            return
+        }
+        val seq = ++fetchSeq
+        val no = campus.no
+        val name = campus.name
+        val cached = buildingCache[no]
+        if (!force && cached != null) {
+            slowHint = false
+            loader.error = null
+            loader.loading = false
+            refreshing = false
+            installBuildings(cached, name)
+            return
+        }
+        // 有东西可看就只说「正在刷新…」，什么都没有才盖骨架屏（与全量路径一致）
+        if (shown.isEmpty()) {
+            loader.loading = true
+            refreshing = false
+        } else {
+            loader.loading = false
+            refreshing = true
+        }
+        loader.error = null
+        slowHint = false
+
+        // 3 秒探活：会话失效时直接弹验证码，不用等这一跳自己失败
+        val state = try {
+            urp.probeFreeClassroom()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            UrpRepository.ProbeState.ERROR
+        }
+        if (state == UrpRepository.ProbeState.NEED_LOGIN) {
+            if (seq != fetchSeq) return
+            loader.loading = false
+            refreshing = false
+            sheetOpen = false
+            loader.beginLogin()
+            return
+        }
+        val refs = try {
+            urp.fetchFreeClassroomBuildings(no)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            emptyList()
+        }
+        if (seq != fetchSeq) return
+        if (refs.isEmpty()) {
+            loadFull(true)
+            return
+        }
+        val list = withContext(Dispatchers.IO) {
+            sortBySaved(
+                refs.map { UrpRepository.FreeBuilding(no = it.no, name = it.name, rooms = emptyList()) },
+                no,
+            )
+        }
+        buildingCache[no] = list
+        installBuildings(list, name)
+        loader.loading = false
+        refreshing = false
+    }
+
+    /** 把一栋的教室写回 shown：只动这一栋，其它栋、整体顺序都不变 */
+    fun mergeRooms(buildingNo: String, rooms: List<UrpRepository.FreeRoom>) {
+        shown = shown.map { b -> if (b.no == buildingNo) b.copy(rooms = rooms) else b }
+        totalRooms = shown.sumOf { it.rooms.size }
+    }
+
+    /**
+     * 拉**单栋**教室（实测 188~246ms / 1.9~5KB），只替换这一栋，其它栋保持原样。
+     *
+     * ★ 每次都显式 needSwitch=true：楼栋号只能靠 POST 的 position 表达，而楼栋表
+     *   那一跳是纯 GET、没有 POST，服务端会话停在哪一栋不可知。
+     * ★ 该栋没有空闲教室不算错误：Python 返回 spareroomObjList=[]，这里缓存空表，
+     *   卡片里显示「该楼栋这一节次没有空闲教室」。
+     */
+    suspend fun loadOne(buildingNo: String, force: Boolean = false) {
+        if (urp == null || !isTgu || buildingNo.isBlank()) return
+        val ck = roomCacheKey(campus.no, buildingNo, sections, dayplus)
+        if (!force) {
+            roomCache[ck]?.let { rooms ->
+                mergeRooms(buildingNo, rooms)
+                return
+            }
+        }
+        if (!lazyMode) {
+            // 已经是全量结果：该栋在这份全量里就是没有空教室，不必再单独请求
+            loadingBuildings.remove(buildingNo)
+            return
+        }
+        val seq = fetchSeq          // 不自增：单栋加载不抢界面主序号，晚到也不会覆盖别人
+        loadingBuildings[buildingNo] = true
+        val res = try {
+            urp.fetchFreeClassroom(campus.no, campus.name, sections, dayplus, true, buildingNo)
+        } catch (ce: CancellationException) {
+            loadingBuildings.remove(buildingNo)
+            throw ce
+        } catch (e: Exception) {
+            loadingBuildings.remove(buildingNo)
+            if (seq == fetchSeq) {
+                // 失败也要落一个空结果，否则这一栋会永远停在「正在读取该楼栋…」
+                roomCache[ck] = emptyList()
+                loader.error = classroomErrorText(e)
+            }
+            return
+        }
+        loadingBuildings.remove(buildingNo)
+        if (seq != fetchSeq) return
+        if (res.needsLogin) {
+            sheetOpen = false
+            loader.beginLogin()
+            return
+        }
+        val rooms = sortRoomRows(res.items.firstOrNull()?.rooms ?: emptyList())
+        roomCache[ck] = rooms
+        mergeRooms(buildingNo, rooms)
+        lastCampusNo = campus.no    // 这次 POST 已经把服务端会话切到本校区
+    }
+
+    /** 懒加载模式下切节次/日期：楼栋表不动，把已经展开的那几栋按新筛选重新拉一遍。 */
+    suspend fun reloadOpened() {
+        val open = expandedBuildings.keys.toList()
+        loadingBuildings.clear()
+        // 旧教室数据与新节次/日期对不上，先清空（楼栋卡片结构不变，界面不会闪）
+        shown = shown.map { it.copy(rooms = emptyList()) }
+        totalRooms = 0
+        for (no in open) loadOne(no, force = true)
+    }
+
+    /** 右上角刷新 / 错误卡重试：按当前模式决定重拉「楼栋表 + 已展开的几栋」还是重拉全量。 */
+    suspend fun refreshNow() {
+        if (!lazyMode || listCampus != campus.no) {
+            loadFull(true)
+            return
+        }
+        val open = expandedBuildings.keys.toList()
+        for (no in open) roomCache.remove(roomCacheKey(campus.no, no, sections, dayplus))
+        loadBuildingsNow(true)
+        for (no in open) loadOne(no, force = true)
+    }
+
     LaunchedEffect(campus.no, sections, dayplus, isTgu) {
         if (urp == null || !isTgu) return@LaunchedEffect
-        fetchNow(false)
+        if (lazyMode && listCampus == campus.no) {
+            // 只换了节次/日期：楼栋表是校区级的，不用重拉，重新拉已展开的那几栋
+            reloadOpened()
+        } else {
+            // 换校区（或还没拿过楼栋表）：先只列楼栋，点开哪栋再查哪栋
+            loadBuildingsNow(false)
+        }
     }
 
     val lazyState = rememberLazyListState()
@@ -573,7 +791,7 @@ fun FreeClassroomScreen(
             if (isTgu) {
                 Box(
                     Modifier.size(40.dp).clip(RoundedCornerShape(CdsRadius.pill))
-                        .clickable { scope.launch { fetchNow(true) } },
+                        .clickable { scope.launch { refreshNow() } },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(CdsIcons.Refresh, contentDescription = "刷新", tint = InkMid, modifier = Modifier.size(20.dp))
@@ -630,7 +848,7 @@ fun FreeClassroomScreen(
             loader.error != null && shown.isEmpty() -> Box(Modifier.fillMaxSize().padding(horizontal = CdsLayout.gutter)) {
                 ErrorCard(
                     message = loader.error!!,
-                    onRetry = { scope.launch { fetchNow(true) } },
+                    onRetry = { scope.launch { refreshNow() } },
                     onRelogin = { sheetOpen = false; loader.beginLogin() },
                 )
             }
@@ -643,14 +861,20 @@ fun FreeClassroomScreen(
                         Box(Modifier.padding(horizontal = CdsLayout.gutter)) {
                             ErrorCard(
                                 message = loader.error!!,
-                                onRetry = { scope.launch { fetchNow(true) } },
+                                onRetry = { scope.launch { refreshNow() } },
                                 onRelogin = { sheetOpen = false; loader.beginLogin() },
                             )
                         }
                         Spacer(Modifier.height(CdsSpace.sm))
                     }
                     Text(
-                        "${actualCampus.ifBlank { campus.name }} · ${rangeLabel(gStart, gEnd)} · 共 $totalRooms 间 · 长按楼栋可拖动排序",
+                        if (lazyMode) {
+                            // 懒加载：教室是点开一栋查一栋的，别报一个看着像「全都 0 间」的总数
+                            "${actualCampus.ifBlank { campus.name }} · ${rangeLabel(gStart, gEnd)} · " +
+                                "${shown.size} 栋 · 点楼栋展开（已加载 $totalRooms 间）"
+                        } else {
+                            "${actualCampus.ifBlank { campus.name }} · ${rangeLabel(gStart, gEnd)} · 共 $totalRooms 间 · 长按楼栋可拖动排序"
+                        },
                         fontSize = CdsType.caption, color = InkGray,
                         modifier = Modifier.padding(horizontal = CdsLayout.gutter, vertical = CdsSpace.xs),
                     )
@@ -664,6 +888,10 @@ fun FreeClassroomScreen(
                         itemsIndexed(shown, key = { _, b -> buildingKey(b) }) { index, b ->
                             val key = buildingKey(b)
                             val isOpen = expanded[key] == true
+                            val busy = loadingBuildings[b.no] == true
+                            val loaded = roomCache.containsKey(
+                                roomCacheKey(campus.no, b.no, sections, dayplus)
+                            )
                             val interactionSource = remember { MutableInteractionSource() }
                             ReorderableItem(reorder, key) { dragging ->
                                 BuildingBlock(
@@ -671,7 +899,35 @@ fun FreeClassroomScreen(
                                     index = index,
                                     open = isOpen,
                                     dragging = dragging,
-                                    onToggle = { expanded[key] = !isOpen },
+                                    busy = busy,
+                                    loaded = loaded,
+                                    onToggle = {
+                                        if (isOpen) {
+                                            expanded[key] = false
+                                        } else {
+                                            expanded[key] = true
+                                            expandedBuildings[b.no] = true
+                                            // 同一 (校区,节次,日期) 下已展开的栋数：到第 4 栋就改走一次全量
+                                            val expandedCount = expandedBuildings.size
+                                            scope.launch {
+                                                if (lazyMode && expandedCount >= LAZY_EXPAND_LIMIT) {
+                                                    // 逐个拉已经比一次全量贵了：直接拉全量替换整个列表
+                                                    loader.error = null
+                                                    slowHint = false
+                                                    if (shown.isEmpty()) {
+                                                        loader.loading = true
+                                                        refreshing = false
+                                                    } else {
+                                                        loader.loading = false
+                                                        refreshing = true
+                                                    }
+                                                    loadFull(true)
+                                                } else {
+                                                    loadOne(b.no)
+                                                }
+                                            }
+                                        }
+                                    },
                                     handleModifier = Modifier.longPressDraggableHandle(
                                         interactionSource = interactionSource,
                                         onDragStarted = {
@@ -733,6 +989,11 @@ fun FreeClassroomScreen(
             actualCampus = campus.name
             loadedOnce = true
             lastCampusNo = campus.no
+            // 登录后拿到的是全量（走的是老路径），懒加载状态一并对齐，免得点开一栋又发一次单栋请求
+            lazyMode = false
+            listCampus = null
+            expandedBuildings.clear()
+            loadingBuildings.clear()
         }
         CaptchaDialog(
             image = loader.captchaImage,
@@ -905,11 +1166,20 @@ private fun BuildingBlock(
     index: Int,
     open: Boolean,
     dragging: Boolean,
+    busy: Boolean,
+    loaded: Boolean,
     onToggle: () -> Unit,
     handleModifier: Modifier,
 ) {
     // 箭头随展开平滑旋转（iOS 风格，无回弹）
     val chev by animateFloatAsState(if (open) 90f else 0f, tween(240, easing = FastOutSlowInEasing), label = "chev")
+    // 右侧小字：懒加载下「还没查过」和「查过但是 0 间」是两件事，必须分开显示
+    val trailing = when {
+        busy -> "读取中…"
+        building.rooms.isNotEmpty() -> "${building.rooms.size} 间"
+        loaded -> "无空闲教室"
+        else -> "点击展开"
+    }
     Column(
         Modifier.fillMaxWidth()
             .animateContentSize(animationSpec = tween(240, easing = FastOutSlowInEasing))
@@ -930,7 +1200,7 @@ private fun BuildingBlock(
             Spacer(Modifier.width(CdsSpace.sm))
             Text(building.name, fontSize = CdsType.title, fontWeight = FontWeight.SemiBold, color = InkDark)
             Spacer(Modifier.weight(1f))
-            Text("${building.rooms.size} 间", fontSize = CdsType.caption, color = InkGray)
+            Text(trailing, fontSize = CdsType.caption, color = InkGray)
             Spacer(Modifier.width(CdsSpace.xs))
             Icon(CdsIcons.ChevronRight, contentDescription = if (open) "收起" else "展开", tint = InkGray,
                 modifier = Modifier.size(18.dp).rotate(chev))
@@ -938,12 +1208,30 @@ private fun BuildingBlock(
         if (open) {
             Column {
                 Spacer(Modifier.height(CdsSpace.xs))
-                building.rooms.forEach { room ->
-                    RoomRow(room)
-                    Spacer(Modifier.height(CdsSpace.xs))
+                when {
+                    // 单栋加载中：一行居中提示，不引入新的视觉样式
+                    busy -> CenteredHint("正在读取该楼栋…")
+                    building.rooms.isEmpty() -> CenteredHint(
+                        if (loaded) "该楼栋这一节次没有空闲教室" else "正在读取该楼栋…"
+                    )
+                    else -> building.rooms.forEach { room ->
+                        RoomRow(room)
+                        Spacer(Modifier.height(CdsSpace.xs))
+                    }
                 }
             }
         }
+    }
+}
+
+/** 楼栋块内的一行居中提示（复用现有 caption 样式，不新增样式） */
+@Composable
+private fun CenteredHint(text: String) {
+    Box(
+        Modifier.fillMaxWidth().padding(vertical = CdsSpace.sm),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, fontSize = CdsType.caption, color = InkGray)
     }
 }
 

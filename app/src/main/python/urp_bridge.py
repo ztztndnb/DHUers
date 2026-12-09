@@ -2376,8 +2376,121 @@ def _campus_name_match(cur: str, want: str) -> bool:
     return False
 
 
+def _fc_absorb_headers(base: str, msg, targets=None):
+    """把响应头里的 Set-Cookie 同步进 _COOKIE_SNAP（以及传入的 dict 列表）。失败静默。
+
+    ★ 单独抽到模块级：free_classroom_buildings 也要吸收轮换出来的 JSESSIONID，
+      否则楼栋表这一跳拿到的 cookie 下一跳就用不上。
+    """
+    try:
+        vals = msg.get_all("Set-Cookie") or []
+    except Exception:
+        vals = []
+    for sc in vals:
+        try:
+            n, v = sc.split(";")[0].split("=", 1)
+            n = n.strip()
+            v = v.strip()
+        except Exception:
+            continue
+        try:
+            for t in (targets or []):
+                t[n] = v
+        except Exception:
+            pass
+        try:
+            snap = _COOKIE_SNAP.get(base)
+            if not isinstance(snap, dict):
+                snap = {}
+                _COOKIE_SNAP[base] = snap
+            snap[n] = v
+        except Exception:
+            pass
+
+
+def free_classroom_buildings(base_url: str = "", campus_no: str = ""):
+    """取某校区的教学楼列表（不含教室，约 70ms / 2KB）。
+
+    返回 JSON 字符串：{"ok": true, "buildings": [{"no":"06","name":"艺术学院楼"}, ...]}
+    或 {"ok": false, "detail": "..."}
+
+    ★ 不需要先 POST 切校区：xqh 参数直接生效，所以切校区时先调这个，
+      用户点开某栋再走 free_classroom_fetch(building_no=...)。
+    ★ 为什么必须先拿这张表：楼栋号只能由它给出。curl 实测非法楼栋号与该栋真的
+      没有空教室，返回的是同一个 41B 空数组，事后无法区分。
+    """
+    import urllib.request as _u
+    import urllib.parse as _pp
+    t0 = time.time()
+    base = _norm_base(base_url)
+    no = str(campus_no or "").strip()
+    path = ("/student/teachingResources/freeClassroom/queryCodeTeaBuildingList?xqh=" +
+            _pp.quote(no))
+    state, detail, out = "ok", "", []
+    try:
+        sess = _fc_session(base)
+        cookies = {}
+        try:
+            cookies.update(_COOKIE_SNAP.get(base) or {})
+        except Exception:
+            pass
+        try:
+            cookies.update(_jar_cookies(sess.cookies))
+        except Exception:
+            pass
+        hdr = {"User-Agent": UA,
+               "Referer": base + "/student/teachingResources/freeClassroom/index",
+               "X-Requested-With": "XMLHttpRequest"}
+        if cookies:
+            hdr["Cookie"] = "; ".join("%s=%s" % (k, v) for k, v in cookies.items())
+        req = _u.Request(base + path, headers=hdr)
+        resp = _u.urlopen(req, timeout=8, context=_ssl_ctx())
+        _fc_absorb_headers(base, resp.headers, [cookies])
+        txt = resp.read().decode("utf-8", "replace")
+        try:
+            resp.close()
+        except Exception:
+            pass
+        if _looks_like_login(txt):
+            state, detail = "need_captcha", "被重定向到登录页"
+        else:
+            arr = json.loads(txt)
+            if not isinstance(arr, list):
+                raise ValueError("楼栋列表不是数组")
+            seen = set()
+            for it in arr:
+                if not isinstance(it, dict):
+                    continue
+                ident = it.get("id") or {}
+                bno = str(ident.get("teachingBuildingNumber") or "").strip()
+                bname = str(it.get("teachingBuildingName") or "").strip()
+                if not bno or bno in seen:
+                    continue
+                seen.add(bno)
+                out.append({"no": bno, "name": bname or ("楼栋 " + bno)})
+            if not out:
+                state, detail = "empty", "该校区没有教学楼"
+    except Exception as exc:
+        state = "error"
+        detail = "%s: %s" % (type(exc).__name__, exc)
+    try:
+        _fc_log({
+            "ts": int(t0), "campus": no, "campus_name": "", "sections": "",
+            "dayplus": -1, "need_switch": False, "post_ms": 0, "get_ms": 0,
+            "total_ms": int((time.time() - t0) * 1000), "via": "buildings",
+            "result": state, "curxqm": "", "detail": str(detail)[:200],
+            "buildings": len(out),
+        })
+    except Exception:
+        pass
+    if state not in ("ok", "empty"):
+        return json.dumps({"ok": False, "detail": detail}, ensure_ascii=False)
+    return json.dumps({"ok": True, "buildings": out}, ensure_ascii=False)
+
+
 def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: str = "",
-                         sections: str = "1,2", dayplus: int = 0, need_switch: bool = True):
+                         sections: str = "1,2", dayplus: int = 0, need_switch: bool = True,
+                         building_no: str = ""):
     """返回 JSON 字符串；会话失效抛 NEED_CAPTCHA。
 
     ★ 关键：直接用 urp_bridge 里「当前登录会话」(_SESSIONS) 的 cookie 发请求，
@@ -2393,6 +2506,11 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
       就是这个量级），已在 _post_switch / _get 里停用，见那里的注释。
     ★ 每次调用把耗时写一行 JSON 到 <cookie 目录>/fc_timing.log（见 _fc_log），
       真机上判断「慢在哪一跳」只看这一份日志。
+    ★ building_no 非空时只查该栋：POST 的 position 改成「校区号_楼栋号」，
+      GET 的 xqh 之类参数一律无效（17 个候选全试过，服务端静默忽略，返回逐字节
+      相同的全量），所以楼栋只能靠 POST 表达。楼栋号必须取自
+      free_classroom_buildings（非法楼栋号与「该栋无空闲教室」返回同样 41B 的空数组，
+      无法区分）。该栋无空教室不算错误，正常返回 spareroomObjList=[]。
     """
     import urllib.request as _u
     import urllib.parse as _p
@@ -2400,9 +2518,15 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
     ctx = _ssl_ctx()          # 模块级复用，见 _ssl_ctx()
     section_path = (sections or "1,2").strip() or "1,2"
     t_all = time.time()
+    # 楼栋：position=<校区号>_<楼栋号>；楼栋号为空时用部门约定的 "_n"（= 全部教学楼）。
+    # ★ 为什么楼栋不用 GET 参数：GET 上加 xqh/acmc/nj…… 全部被服务端静默忽略
+    #   （返回逐字节相同的全量），楼栋状态只认 POST 写进会话的 position。
+    building = str(building_no or "").strip()
+    pos = str(campus_no).strip() + "_" + (building or "n")
     # 耗时记账：一次调用可能打多跳（首次 POST 切校区 / 二次 POST / GET），全部累加
     stat = {"posts": 0, "post_ms": 0, "post2_ms": 0, "get_ms": 0, "via": "",
-            "campus_mismatch": ""}
+            "campus_mismatch": "", "post_body_skipped": False,
+            "body_read_fallback": False}
     result_tag = "ok"
     cur_name = ""
 
@@ -2500,13 +2624,18 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
             pass
         conn = None
 
-    def _post_switch_urlopen():
-        """原 urlopen 实现原样保留（timeout 25 → 15，并补记 Set-Cookie）。"""
+    def _post_switch_urlopen(ignore_body: bool = True):
+        """原 urlopen 实现原样保留（timeout 25 → 15，并补记 Set-Cookie）。
+
+        参数：
+          ignore_body=True  只读响应头就 close（默认，理由见下）；
+          ignore_body=False 读完整正文（老行为）。单栋查询返回空数组时用它回退重试。
+        """
         # 15s 的依据：北区切校区实测 8094ms 才成功，给 8s 会卡在刀口上必失败
         # （fc_timing.log 里连着两条 8189 / 8194ms 超时，第三次才过，总耗时 24.5s）。
         # 单次抓取时间上限仍是可控的：POST + GET 各 15s，最坏 30s 有结论。
         data = _p.urlencode({
-            "position": str(campus_no).strip() + "_n",
+            "position": pos,
             "xqm": (campus_name or "").strip(),
         }).encode()
         req = _u.Request(base + "/student/teachingResources/freeClassroom/today", data=data,
@@ -2514,11 +2643,30 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
                          method="POST")
         resp = _u.urlopen(req, timeout=15, context=ctx)
         _absorb_set_cookie(resp.headers)
-        resp.read()
+        if ignore_body:
+            # ★ 不读正文：教务这一跳返回的是整页 HTML（单栋 361KB / 全量 1.77~2.03MB），
+            #   而实测只要响应头到达，服务端会话里的 position 就已经生效 —— 随后的 GET
+            #   仍返回正确的楼栋数据（连续 5 栋验证）。读正文在慢网下要 0.8~4s、多付 2MB。
+            stat["post_body_skipped"] = True
+            try:
+                resp.close()
+            except Exception:
+                pass
+        else:
+            stat["post_body_skipped"] = False
+            stat["body_read_fallback"] = True
+            try:
+                resp.read()
+            except Exception:
+                pass
+            try:
+                resp.close()
+            except Exception:
+                pass
 
     def _post_switch_conn():
         body = _p.urlencode({
-            "position": str(campus_no).strip() + "_n",
+            "position": pos,
             "xqm": (campus_name or "").strip(),
         }).encode("utf-8")
         c = _conn()
@@ -2541,7 +2689,7 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
             # 直接放弃交给 urlopen 版本，保证与旧行为（自动重定向）一致。
             raise RuntimeError("POST 需要跟随跳转，回落 urlopen")
 
-    def _post_switch():
+    def _post_switch(ignore_body: bool = True):
         """POST 切校区：直接走 urlopen（连接复用已停用，原因见下）。"""
         # ★ 停用连接复用（真机排查结论）：真机上 conn 路径几乎每次都会失败
         #   （keep-alive 被服务端关掉 / 服务端回 3xx 要跟跳转），失败后回落 urlopen，
@@ -2553,7 +2701,7 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         #           _close_conn()      # 连接状态可能已脏，丢掉再回落
         #           _post_switch_urlopen()
         #   恢复后先用 fc_timing.log 的 via 字段确认真的走了 conn（via=="conn"）。
-        _post_switch_urlopen()
+        _post_switch_urlopen(ignore_body=ignore_body)
 
     def _get_urlopen():
         """原 urlopen 实现原样保留（timeout 25 → 15，并补上 Set-Cookie 解析）。"""
@@ -2597,10 +2745,10 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         return _get_urlopen()
 
 
-    def _timed_post():
+    def _timed_post(ignore_body: bool = True):
         """POST 切校区并记账（首次记 post_ms，二次记 post2_ms）。"""
         t0 = time.time()
-        _post_switch()
+        _post_switch(ignore_body)
         ms = int((time.time() - t0) * 1000)
         stat["posts"] += 1
         if stat["posts"] == 1:
@@ -2627,6 +2775,23 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         data = json.loads(txt)
         if "spareroomObjList" not in data:
             raise RuntimeError("空闲教室数据格式异常")
+        # ★ 回退：单栋查询返回空数组时，「只读响应头」那一跳有可能没让 position 生效
+        #   （网关/服务端实现差异）。楼栋号取自 free_classroom_buildings 一定合法，
+        #   但「该栋真的没有空教室」与「position 没生效」返回完全相同的 41B 空数组，
+        #   无法区分，所以这种情况宁可多付一次 POST：本次调用内改用「读正文」重试一次。
+        if building and not (data.get("spareroomObjList") or []):
+            _timed_post(ignore_body=False)
+            code, txt = _timed_get()
+            if _looks_like_login(txt):
+                raise RuntimeError("NEED_CAPTCHA")
+            if code != 200:
+                raise RuntimeError("空闲教室接口 HTTP %d" % code)
+            try:
+                data = json.loads(txt)
+            except Exception:
+                raise RuntimeError("空闲教室数据格式异常")
+            if "spareroomObjList" not in data:
+                raise RuntimeError("空闲教室数据格式异常")
         if campus_no and campus_name:
             # curxqm 是「显示名」，与 UI 传的 campus_name 常常不完全一致
             # （服务端「东院校区」vs UI「东区」），所以判等放宽成包含匹配。
@@ -2709,4 +2874,10 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
             "posts": int(stat["posts"]),
             # 非空 = 重切一次后服务端仍给别的校区（线上排查错配只看这个字段）
             "campus_mismatch": stat.get("campus_mismatch", ""),
+            # 楼栋号：空 = 全部教学楼（position=<校区>_n）
+            "building": building,
+            # true = POST 只读了响应头就 close（省掉 361KB~2MB 正文），线上据此确认走了新路径
+            "post_body_skipped": bool(stat.get("post_body_skipped", False)),
+            # true = 本次调用回退过「读正文」的 POST（单栋空结果触发）
+            "body_read_fallback": bool(stat.get("body_read_fallback", False)),
         })

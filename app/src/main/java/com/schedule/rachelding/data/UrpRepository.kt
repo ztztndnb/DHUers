@@ -99,6 +99,15 @@ class UrpRepository(
         val rooms: List<FreeRoom>,
     )
 
+    /**
+     * 教学楼坐标（只有编号与名字，不含教室）。
+     *
+     * ★ 懒加载的第一步：切校区时只拿这张表（约 70ms / 2KB），用户点开某栋再查教室。
+     *   编号必须来自服务端（[fetchFreeClassroomBuildings]），不能自己拼：
+     *   实测非法楼栋号与「该栋真的没有空闲教室」返回完全相同的 41B 空数组，事后无法区分。
+     */
+    data class FreeBuildingRef(val no: String, val name: String)
+
     // ── 会话 ─────────────────────────────────────────────────────────────
 
     private fun ensurePython() {
@@ -758,6 +767,10 @@ class UrpRepository(
      * 校区必须由 Python 侧先 POST 进会话再 GET（GET 的 xqh 参数实测无效，
      * 页面前端只传 dayplus）。[sections] 形如 "1,2" 或 "1,2,3,4"；
      * [dayplus] 0=今天 1=明天 2=后天。会话失效时返回 needsLogin，由 UI 弹验证码。
+     *
+     * [buildingNo] 非空时只查这一栋：Python 侧把 POST 的 position 改成
+     * 「校区号_楼栋号」，实测 188~246ms / 1.9~5KB（全量是 966ms 起）。
+     * 该栋没有空闲教室时返回空列表而不是失败 —— UI 显示「该楼栋当前没有空闲教室」。
      */
     suspend fun fetchFreeClassroom(
         campusNo: String,
@@ -765,6 +778,7 @@ class UrpRepository(
         sections: String,
         dayplus: Int,
         needSwitch: Boolean = true,
+        buildingNo: String = "",
     ): Result<FreeBuilding> = withContext(Dispatchers.IO) {
         // 确保 cookie 落盘目录已注入（启动时那次注入在后台线程，可能未就绪）；
         // 取到数据后会把登录会话写回磁盘，供成绩/考试/重启复用。
@@ -772,7 +786,10 @@ class UrpRepository(
         val raw = try {
             ensurePython()
             Python.getInstance().getModule("urp_bridge")
-                .callAttr("free_classroom_fetch", "", campusNo, campusName, sections, dayplus, needSwitch)
+                .callAttr(
+                    "free_classroom_fetch", "", campusNo, campusName, sections, dayplus,
+                    needSwitch, buildingNo,
+                )
                 .toJava(String::class.java)
         } catch (e: Exception) {
             // Chaquopy 把 Python 的 RuntimeError 包成 PyException，message 就是
@@ -821,6 +838,41 @@ class UrpRepository(
             )
         }.getOrElse { Result(emptyList(), note = it.message ?: "空闲教室数据解析失败") }
     }
+
+    /**
+     * 取某校区的教学楼列表（不含教室，约 70ms / 2KB）。
+     *
+     * Python 侧 [urp_bridge.free_classroom_buildings] 走
+     * `GET .../queryCodeTeaBuildingList?xqh=<校区号>`，**不需要先 POST 切校区**
+     * （xqh 在这个接口上直接生效），所以切校区先调它、点开某栋再调
+     * [fetchFreeClassroom] 只查那一栋。
+     *
+     * 失败（会话失效、网络、返回不是 JSON）一律返回空表：调用方据此回落
+     * 「直接拉全量」的老路径，而不是把用户丢在一个空列表上。
+     */
+    suspend fun fetchFreeClassroomBuildings(campusNo: String): List<FreeBuildingRef> =
+        withContext(Dispatchers.IO) {
+            runCatching { configureStorage() }
+            try {
+                ensurePython()
+                val raw = Python.getInstance().getModule("urp_bridge")
+                    .callAttr("free_classroom_buildings", "", campusNo)
+                    .toJava(String::class.java)
+                val obj = JSONObject(raw.orEmpty())
+                if (!obj.optBoolean("ok")) return@withContext emptyList()
+                val arr = obj.optJSONArray("buildings") ?: return@withContext emptyList()
+                buildList<FreeBuildingRef> {
+                    for (i in 0 until arr.length()) {
+                        val b = arr.optJSONObject(i) ?: continue
+                        val no = b.optString("no").trim()
+                        if (no.isBlank()) continue
+                        add(FreeBuildingRef(no = no, name = b.optString("name").trim()))
+                    }
+                }
+            } catch (e: Exception) {
+                emptyList()
+            }
+        }
 
     /**
      * 统一调 Python 页面抓取。
