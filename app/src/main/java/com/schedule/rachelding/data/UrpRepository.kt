@@ -126,6 +126,21 @@ class UrpRepository(
     @Volatile
     private var storageConfigured = false
 
+    /** 最近一次「探活成功」的时间戳（elapsedRealtime）；0 表示当前没有可用缓存。 */
+    @Volatile
+    private var probeOkAt = 0L
+
+    private companion object {
+        /**
+         * 探活结果缓存有效期。
+         *
+         * ★ 只缓存 OK：NEED_LOGIN / ERROR 一律不缓存。否则用户输完验证码登录成功后，
+         *   20 秒内探活仍返回旧的 NEED_LOGIN，会反复弹验证码形成死循环。
+         * ★ 会话在 20 秒内过期也不怕：缓存说 OK 就继续抓，抓取自己会判出 needsLogin。
+         */
+        private const val PROBE_TTL_MS = 20_000L
+    }
+
     /**
      * 启动时注入 cookie 目录。必须早于任何 Python 调用，
      * 否则 urp_bridge 里 `_COOKIE_DIR` 还是 None，会话不会落盘。
@@ -291,7 +306,7 @@ class UrpRepository(
                 .toJava(String::class.java)
         }.map {
             // login() 成功后 cookie 已经在 Python 侧落盘（见 urp_bridge.login 里的 _save_cookies）
-
+            invalidateProbeCache()      // 双保险：登录成功就清掉探活缓存，下次一定真的去探
             LoginOutcome.Ok
         }.getOrElse { e ->
             val msg = e.message.orEmpty()
@@ -743,10 +758,18 @@ class UrpRepository(
      *
      * ★ 探活自身异常（Python 没起来、返回不是 JSON、调用超时）返回 [ProbeState.ERROR]，
      *   调用方按「结论未知，继续抓」处理：探活只是优化项，绝不能因为探活失败就误弹验证码框。
+     *
+     * ★ 20 秒内复用上一次的 OK：连点筛选会每次都来一发 3 秒探活，纯属白等。
+     *   只缓存 OK —— NEED_LOGIN / ERROR 绝不缓存（见 [PROBE_TTL_MS] 的说明）。
+     *   [force] = true 时跳过缓存，强制真的去探。
      */
-    suspend fun probeFreeClassroom(): ProbeState = withContext(Dispatchers.IO) {
+    suspend fun probeFreeClassroom(force: Boolean = false): ProbeState = withContext(Dispatchers.IO) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && probeOkAt > 0L && now - probeOkAt < PROBE_TTL_MS) {
+            return@withContext ProbeState.OK          // 20 秒内复用上次的成功结论
+        }
         runCatching { configureStorage() }
-        try {
+        val state = try {
             ensurePython()
             val raw = Python.getInstance().getModule("urp_bridge")
                 .callAttr("free_classroom_probe", "")
@@ -759,6 +782,14 @@ class UrpRepository(
         } catch (e: Exception) {
             ProbeState.ERROR
         }
+        // 只缓存 OK；失败一律清空，绝不缓存（否则会拿旧的 NEED_LOGIN 反复弹验证码）
+        probeOkAt = if (state == ProbeState.OK) now else 0L
+        state
+    }
+
+    /** 登录成功后清空探活缓存，确保下一次一定真的去探（与「只缓存 OK」互为双保险）。 */
+    fun invalidateProbeCache() {
+        probeOkAt = 0L
     }
 
     /**

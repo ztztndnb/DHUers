@@ -750,6 +750,20 @@ fun FreeClassroomScreen(
 
     LaunchedEffect(campus.no, sections, dayplus, isTgu) {
         if (urp == null || !isTgu) return@LaunchedEffect
+        // ★ 筛选变化防抖 250ms：只有「这条路径没有内存缓存」时才等。期间用户再改筛选，
+        //   LaunchedEffect 的 key 变化会自动 cancel 本协程，delay 被打断，于是只有最后一次
+        //   会真正发出请求（连点 5 次只发 1 次）。
+        // ★ 有缓存则立刻走：缓存命中路径必须保持「秒出」，不能被防抖拖慢。
+        // ★ 磁盘缓存不参与这个判断：读盘要 IO，仍在 loadFull / loadOne 内部处理。
+        val key = "${campus.no}|$sections|$dayplus"
+        val reusingMemCache = if (lazyMode && listCampus == campus.no) {
+            // 重拉已展开楼栋走的是 loadOne(force = true)，本来就没有「缓存秒出」可言
+            false
+        } else {
+            // 楼栋表是校区级的（与节次/日期无关）；全量结果按 key 命中
+            buildingCache.containsKey(campus.no) || cache.containsKey(key)
+        }
+        if (!reusingMemCache) delay(250L)
         if (lazyMode && listCampus == campus.no) {
             // 只换了节次/日期：楼栋表是校区级的，不用重拉，重新拉已展开的那几栋
             reloadOpened()
