@@ -548,7 +548,13 @@ fun MainScaffold(viewModel: MainViewModel) {
                             onPollEndChange = viewModel::setPollWindowEnd,
                         )
                         4 -> ProfileScreen(viewModel, xuexitongModel)
-                        else -> ScheduleScreen(viewModel, xuexitongModel, wzzy = appContainer.wzzy)
+                        else -> ScheduleScreen(
+                            viewModel,
+                            xuexitongModel,
+                            wzzy = appContainer.wzzy,
+                            // 与底栏同一个采样源：课程编辑弹层的玻璃材质才能一模一样
+                            pageBackdrop = backdrop,
+                        )
                     }
                     }
                 }

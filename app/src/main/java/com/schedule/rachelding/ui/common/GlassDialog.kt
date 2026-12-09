@@ -2,6 +2,7 @@ package com.schedule.rachelding.ui.common
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -22,12 +23,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.kyant.backdrop.Backdrop
+import com.schedule.rachelding.ui.glass.GlassElevation
+import com.schedule.rachelding.ui.glass.liquidGlassSurface
+import com.schedule.rachelding.ui.theme.BarTopGlint
 import com.schedule.rachelding.ui.theme.GlassEdge
 import com.schedule.rachelding.ui.theme.cds.CdsBorder
 import com.schedule.rachelding.ui.theme.cds.CdsButton
@@ -71,7 +78,19 @@ internal fun GlassDialog(
     }
 }
 
-/** 表单滚动，操作区留在卡片底部。 */
+/**
+ * 表单滚动，操作区留在卡片底部。
+ *
+ * ── 两种材质 ────────────────────────────────────────────────────────────
+ *
+ * [liquidGlass] 为 null（默认）：磨砂近似 —— 97% 不透明语义底色 + 细高光边 + popover 投影。
+ * 这是给「居中 Dialog」用的：`Dialog` 是独立窗口，页面的 `layerBackdrop` 采样层
+ * 与弹窗窗口不在同一套坐标里，采不到背景，只剩「半透明色块」，所以退成磨砂。
+ *
+ * [liquidGlass] 非 null：和底栏 (`GlassTabBar`) 完全同一套 `liquidGlassSurface` ——
+ * 真实背景采样（vibrancy + blur + SDF 折射）+ 受光面高光 + GlassEdge 细边。
+ * 调用方负责传一个「和本弹层窗口原点一致」的 backdrop（见各调用点注释）。
+ */
 @Composable
 internal fun GlassDialogPanel(
     title: String,
@@ -80,41 +99,132 @@ internal fun GlassDialogPanel(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(CdsRadius.composer),
     handle: (@Composable () -> Unit)? = null,
+    /**
+     * 真实液态玻璃的采样源：传与底栏同一个 `Backdrop`，材质就与底栏一致。
+     *
+     * 能不能传，取决于弹层是不是「和页面同窗口原点」：
+     *  · `ModalBottomSheet` 虽然也是独立 Dialog 窗口，但它铺满屏幕
+     *    （M3 `ModalBottomSheetDialogWrapper` 里 `window.setLayout(-1, -1)`），
+     *    窗口原点与 Activity 内容区重合，`drawBackdrop` 的跨窗口坐标回退
+     *    （`positionInWindow` 相减）算出来的位移是对的 → 可以传；
+     *  · 居中 `Dialog`（本文件的 [GlassDialog]）不保证这个前提 → 不传。
+     */
+    liquidGlass: Backdrop? = null,
+    /**
+     * 内容区是否保留平台 overscroll（Android 12+ 滚到底的橡皮筋拉伸）。
+     *
+     * 贴 `ModalBottomSheet` 的弹层必须关掉：见 CourseEditDialog 里的诊断注释 ——
+     * 滚到底后继续上滑，位移既不被内容消费也不被 sheet 消费（sheet 已在 Expanded 锚点），
+     * 只剩橡皮筋在拉，观感就是「抽搐」。
+     */
+    contentOverscroll: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val progress = rememberEmilEnter(0)
-    Surface(
-        modifier = modifier
-            .then(if (CdsReduceMotion.enabled) Modifier.emilEnter(progress, riseDp = 6f) else Modifier)
-            .then(CdsShadow.popover(shape)),
-        shape = shape,
-        color = CdsSurface.s2.copy(alpha = 0.97f),
-        contentColor = CdsText.primary,
-        border = BorderStroke(
-            0.5.dp,
-            Brush.verticalGradient(listOf(GlassEdge, CdsBorder.hairline)),
-        ),
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            handle?.invoke()
-            Column(
-                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
-                    .padding(CdsSpace.xl),
-                verticalArrangement = Arrangement.spacedBy(CdsSpace.lg),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(CdsSpace.xs)) {
-                    Text(title, fontSize = CdsType.titleLg, fontWeight = FontWeight.SemiBold, color = CdsText.primary)
-                    Text(description, fontSize = CdsType.bodySm, color = CdsText.secondary)
-                }
-                content()
-            }
-            HorizontalDivider(color = CdsBorder.normal, thickness = 0.5.dp)
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = CdsSpace.xl, vertical = CdsSpace.md),
-                horizontalArrangement = Arrangement.spacedBy(CdsSpace.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) { actions() }
+    val enter = if (CdsReduceMotion.enabled) Modifier.emilEnter(progress, riseDp = 6f) else Modifier
+
+    if (liquidGlass == null) {
+        Surface(
+            modifier = modifier
+                .then(enter)
+                .then(CdsShadow.popover(shape)),
+            shape = shape,
+            color = CdsSurface.s2.copy(alpha = 0.97f),
+            contentColor = CdsText.primary,
+            border = BorderStroke(
+                0.5.dp,
+                Brush.verticalGradient(listOf(GlassEdge, CdsBorder.hairline)),
+            ),
+        ) {
+            GlassDialogPanelBody(
+                title = title,
+                description = description,
+                handle = handle,
+                actions = actions,
+                contentOverscroll = contentOverscroll,
+                content = content,
+            )
         }
+    } else {
+        Box(
+            modifier
+                .then(enter)
+                .liquidGlassSurface(
+                    backdrop = liquidGlass,
+                    // 厚玻璃浮层档：垫层色 GlassElevatedColor（浅色 88% 白 / 深色接近不透明），
+                    // 表单里全是要读的文字，不能像底栏那样通透。
+                    elevation = GlassElevation.Elevated,
+                    lensDp = 12.dp,
+                    corner = CdsRadius.composer,
+                    // 大卡片压在画布上，外投影与高光都收着（同 BottomSheetPanel 的口径）
+                    shadowAlpha = 0.10f,
+                    highlightAlpha = 0.55f,
+                    edgeColor = GlassEdge,
+                    // 顶缘高光条：和底栏 ③ 同一口径（BarTopGlint → 透明，2dp）
+                    onSurface = {
+                        drawRect(
+                            Brush.verticalGradient(
+                                listOf(BarTopGlint, Color.Transparent),
+                                startY = 0f,
+                                endY = 2.dp.toPx(),
+                            ),
+                        )
+                    },
+                )
+                // 玻璃本体不裁子节点，圆角裁切交给这里（边框/投影画在这层之外，不受影响）
+                .clip(shape),
+        ) {
+            GlassDialogPanelBody(
+                title = title,
+                description = description,
+                handle = handle,
+                actions = actions,
+                contentOverscroll = contentOverscroll,
+                content = content,
+            )
+        }
+    }
+}
+
+/** [GlassDialogPanel] 的内容骨架：把手 + 可滚表单 + 分割线 + 固定操作区。 */
+@Composable
+private fun GlassDialogPanelBody(
+    title: String,
+    description: String,
+    handle: (@Composable () -> Unit)?,
+    actions: @Composable RowScope.() -> Unit,
+    contentOverscroll: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val scrollState = rememberScrollState()
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        handle?.invoke()
+        Column(
+            Modifier.fillMaxWidth().weight(1f, fill = false)
+                .then(
+                    if (contentOverscroll) {
+                        Modifier.verticalScroll(scrollState)
+                    } else {
+                        // overscrollEffect 显式传 null：不走 LocalOverscrollFactory，
+                        // 滚到底就干脆「消费不掉」，把位移整个留给 sheet 的 nested scroll。
+                        Modifier.verticalScroll(scrollState, overscrollEffect = null)
+                    }
+                )
+                .padding(CdsSpace.xl),
+            verticalArrangement = Arrangement.spacedBy(CdsSpace.lg),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(CdsSpace.xs)) {
+                Text(title, fontSize = CdsType.titleLg, fontWeight = FontWeight.SemiBold, color = CdsText.primary)
+                Text(description, fontSize = CdsType.bodySm, color = CdsText.secondary)
+            }
+            content()
+        }
+        HorizontalDivider(color = CdsBorder.normal, thickness = 0.5.dp)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = CdsSpace.xl, vertical = CdsSpace.md),
+            horizontalArrangement = Arrangement.spacedBy(CdsSpace.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) { actions() }
     }
 }
 

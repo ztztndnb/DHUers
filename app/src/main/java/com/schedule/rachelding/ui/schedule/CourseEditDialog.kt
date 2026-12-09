@@ -4,10 +4,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.BottomSheetDefaults
@@ -27,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.Backdrop
 import com.schedule.rachelding.data.model.CourseBlock
 import com.schedule.rachelding.data.model.CustomCourse
 import com.schedule.rachelding.ui.common.GlassDialogButton
@@ -53,6 +58,11 @@ import com.schedule.rachelding.ui.theme.cds.CdsType
  *  · 保存后写成一条 [CustomCourse] 覆盖同名课程，而不是去改
  *    教务缓存的原始数据 —— 缓存下次同步会全量覆盖，
  *    改缓存等于白改；覆盖层才是能长期生效的做法。
+ *
+ * 形态：`ModalBottomSheet`（表单可滚、按钮固定底部）。
+ *
+ * @param backdrop 页面级液态玻璃采样源（`MainScaffold` 那个，底栏也是用它）。
+ *   传进来就渲染成和底栏同一套真实玻璃；传 null 退回磨砂底色。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,6 +70,7 @@ fun CourseEditDialog(
     course: CourseBlock,
     onDismiss: () -> Unit,
     onSave: (CustomCourse) -> Unit,
+    backdrop: Backdrop? = null,
 ) {
     var name by remember { mutableStateOf(course.name) }
     var teacher by remember { mutableStateOf(course.teacher) }
@@ -109,7 +120,9 @@ fun CourseEditDialog(
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val shape = RoundedCornerShape(topStart = CdsRadius.composer, topEnd = CdsRadius.composer)
+    // 四角统一圆角：面板现在整体浮在导航栏之上（见下面的 safeDrawing 内边距），
+    // 只圆上面两个角会显得像被截断。
+    val shape = RoundedCornerShape(CdsRadius.composer)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -117,15 +130,39 @@ fun CourseEditDialog(
         containerColor = Color.Transparent,
         tonalElevation = 0.dp,
         dragHandle = null,
+        // ★ inset 只在一处消费。
+        //   M3 1.4 的 sheet 默认 contentWindowInsets = BottomSheetDefaults.windowInsets
+        //   = WindowInsets.safeDrawing.only(Vertical)（含 ime 与导航栏），
+        //   它会用 windowInsetsPadding 在 Surface 内侧再垫一层。
+        //   上一版又在内容里套了 imePadding()，同一个 inset 于是被算两次：
+        //   键盘弹出时底部多出一整条 ime + 导航栏的空白，内容可滚区域比可见区域矮。
+        //   这里把 sheet 那层关掉，由面板自己按 safeDrawing 底部垫一次（ime 与导航栏取并集，不叠加）。
+        //   （M3 1.4 这个参数是 `() -> WindowInsets` 的 lambda，不是裸 WindowInsets。）
+        contentWindowInsets = { WindowInsets(0) },
     ) {
         SyncSystemBarIcons()
-        BoxWithConstraints(Modifier.fillMaxWidth().imePadding()) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+        ) {
             GlassDialogPanel(
                 title = "编辑课程",
                 description = "保存后会覆盖这门课的显示信息，不影响教务原始数据；下次从教务重新同步也不会丢。",
                 modifier = Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.94f),
                 shape = shape,
                 handle = { BottomSheetDefaults.DragHandle() },
+                // 真实液态玻璃：采样源就是底栏用的那个 backdrop（同一个对象、同一套材质）。
+                liquidGlass = backdrop,
+                // ★ 「抽搐」的修法：内容区不再吃平台 overscroll。
+                //   滚到底继续上滑时，位移依次经过
+                //     onPreScroll(sheet) → scrollBy(内容) → onPostScroll(sheet) → overscroll
+                //   sheet 早已在 Expanded 锚点（skipPartiallyExpanded = true，min 锚点就是它），
+                //   dispatchRawDelta 被 coerce 回 0；内容也在 maxValue 消费不掉；
+                //   于是只剩 Android 12+ 的 StretchOverscroll 把整块表单当橡皮筋来回拉 —— 观感即抽搐。
+                //   关掉内容侧的 overscroll，剩下的位移由 sheet 的 nested scroll 收下（边界处仍是 0，不抖）；
+                //   下滑关闭不受影响 —— 那条路走的是 sheet 自己的 draggable / onPostScroll。
+                contentOverscroll = false,
                 actions = {
                     GlassDialogButton("取消", onClick = onDismiss, modifier = Modifier.weight(1f))
                     GlassDialogButton("保存", onClick = { save() }, modifier = Modifier.weight(1f), primary = true)
