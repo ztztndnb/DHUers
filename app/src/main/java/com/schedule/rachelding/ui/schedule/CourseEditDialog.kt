@@ -89,6 +89,13 @@ fun CourseEditDialog(
             error = "周次范围不对（1–30，且起始不大于结束）"
             return
         }
+        // ★ 单双周必须保住。教务课有的是「单周上」，weeks 里只有奇数周；
+        //   这里只给出「起始周／结束周」两个输入框，如果按 sw..ew 全周次生成，
+        //   保存后这门课会悄悄变成每周都上 —— 改个结束周顺手把单双周弄丢，
+        //   比原来「改了不生效」更难发现。
+        //   判据：原有 weeks 全奇数 → 单周；全偶数 → 双周；否则就是普通每周课。
+        val oddOnly = course.weeks.isNotEmpty() && course.weeks.all { it % 2 == 1 }
+        val evenOnly = !oddOnly && course.weeks.isNotEmpty() && course.weeks.all { it % 2 == 0 }
         onSave(
             CustomCourse(
                 name = n,
@@ -99,6 +106,8 @@ fun CourseEditDialog(
                 endPeriod = course.endPeriod,
                 startWeek = sw,
                 endWeek = ew,
+                oddOnly = oddOnly,
+                evenOnly = evenOnly,
             ),
         )
     }

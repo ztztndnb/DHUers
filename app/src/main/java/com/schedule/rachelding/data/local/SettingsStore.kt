@@ -695,13 +695,19 @@ class SettingsStore(private val context: Context) {
                 Json.decodeFromString(ser, p[Keys.customCourses] ?: "[]")
             }.getOrNull() ?: emptyList()
 
-            // 同一个「时段位」上只留一条：改完地点/教师后不应新旧并存
+            // 同一个「时段位」上只留一条：改完地点/教师后不应新旧并存。
+            //
+            // ★ 周次不参与这里的判定。编辑课程时改的正是起止周，
+            //   如果把 startWeek/endWeek 算进 key，「把结束周 16 改成 15」
+            //   这一改反而匹配不到旧记录 —— 旧覆盖版留着、新的一条也写进去，
+            //   两条都顶掉教务课，周视图里照样按旧周次出现。
+            //   名称参与判定：同一格上不同名的手动课（体育单周/选修双周之类）
+            //   仍然各留一条，不会被吞掉。
             val next = cur.filterNot {
-                it.dayOfWeek == c.dayOfWeek &&
+                it.name == c.name &&
+                    it.dayOfWeek == c.dayOfWeek &&
                     it.startPeriod == c.startPeriod &&
-                    it.endPeriod == c.endPeriod &&
-                    it.startWeek == c.startWeek &&
-                    it.endWeek == c.endWeek
+                    it.endPeriod == c.endPeriod
             } + c
 
             p[Keys.customCourses] = json.encodeToString(ser, next)
