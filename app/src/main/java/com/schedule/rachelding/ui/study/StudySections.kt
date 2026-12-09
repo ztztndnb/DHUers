@@ -351,8 +351,6 @@ internal fun ScoreSection(
         }
     }
 
-    val stats = remember(items) { scoreStatsOf(items) }
-
     Column {
         StudyCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -798,12 +796,12 @@ private fun ScoreOverview(stats: ScoreStats) {
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         OverviewCell(
-            value = if (stats.weightedAverage > 0) format1(stats.weightedAverage) else format1(stats.average),
-            label = "加权均分",
+            value = if (stats.requiredWeightedAverage > 0) format1(stats.requiredWeightedAverage) else "—",
+            label = "必修均分",
         )
         OverviewCell(
-            value = stats.weightedGpa?.let { format2(it) } ?: "—",
-            label = "平均绩点",
+            value = stats.requiredGpa?.let { format2(it) } ?: "—",
+            label = "必修绩点",
         )
         OverviewCell(
             value = if (stats.totalCredit > 0) format1(stats.totalCredit) else "—",
@@ -820,6 +818,14 @@ private fun ScoreOverview(stats: ScoreStats) {
         Spacer(Modifier.height(CdsSpace.sm))
         Text(
             "另有 ${stats.unknownCount} 门为等级制或缓考，未计入均分",
+            fontSize = CdsType.caption,
+            color = InkGray,
+        )
+    }
+    if (stats.unclassifiedCount > 0) {
+        Spacer(Modifier.height(CdsSpace.sm))
+        Text(
+            "另有 ${stats.unclassifiedCount} 门课程性质未识别，未计入必修绩点",
             fontSize = CdsType.caption,
             color = InkGray,
         )

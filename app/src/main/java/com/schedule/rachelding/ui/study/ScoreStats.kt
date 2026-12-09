@@ -10,6 +10,17 @@ import com.schedule.rachelding.data.UrpRepository
  *     把它们当 0 分会把平均分拉垮，当 100 分又会虚高，所以整条排除在均分与及格率之外。
  *   - 加权绩点用「学分 × 绩点」求和再除以总学分，无学分的一律跳过（不能按 1 算）。
  *   - 及格线按 60，但「合格」这类等级制若无法换算，不计入及格率分母。
+ *
+ * 必修口径（注意与上面的全量口径并存，别混用）：
+ *   - 学校评奖/推免看的是「必修课绩点」，公选、通识、任选课的成绩会把它拉高，
+ *     所以绩点只统计课程性质判定为必修的课；总学分、通过数仍保持全量。
+ *   - 绩点不再直接对教务返回的 gpa 字段做加权平均。教务的 score → gpa 是分段曲线表
+ *     （非线性），各校换算表还不同；这里统一用学校公布的连续换算公式：
+ *         绩点 = 4 − 3 × (均分 − 100)² / 1600
+ *     其中均分是**必修课的学分加权平均分**，即先算均分再一次性换算，
+ *     而不是「每门课绩点的加权平均」，两者在非线性曲线上差异会很明显。
+ *   - 该公式在均分 100 时给 4.00、60 时给 1.00；均分低于 60 会给出负数，
+ *     负绩点没有现实含义，故结果 clamp 到 [0, 4]。
  */
 data class ScoreStats(
     val count: Int = 0,
@@ -25,6 +36,16 @@ data class ScoreStats(
     val failCount: Int = 0,
     /** 有成绩字符串但无法解析成数字的条数（等级制/缓考等） */
     val unknownCount: Int = 0,
+    /** 参与必修统计的学分和；没有可统计的必修课时为 0 */
+    val requiredCredit: Double = 0.0,
+    /** 必修课学分加权平均分 */
+    val requiredWeightedAverage: Double = 0.0,
+    /** 按 4 − 3×(均分−100)²/1600 换算的必修绩点；无可统计必修课时为 null */
+    val requiredGpa: Double? = null,
+    /** 计入必修口径的课程数 */
+    val requiredCount: Int = 0,
+    /** 课程性质既不含「必修」也不含排除关键词的条数（含空值） */
+    val unclassifiedCount: Int = 0,
 ) {
     val passRate: Double
         get() {
@@ -47,6 +68,11 @@ fun scoreStatsOf(items: List<UrpRepository.ScoreItem>): ScoreStats {
     var pass = 0
     var fail = 0
     var unknown = 0
+    // 必修口径：只累加「课程性质=必修 且 成绩可解析 且 学分>0」的课
+    var requiredCredit = 0.0
+    var requiredScoreSum = 0.0
+    var requiredCount = 0
+    var unclassified = 0
 
     for (item in items) {
         val score = item.score.toDoubleOrNull()
@@ -70,7 +96,25 @@ fun scoreStatsOf(items: List<UrpRepository.ScoreItem>): ScoreStats {
                 gpaCreditSum += credit
                 gpaWeightedSum += credit * gpa
             }
+            // 必修口径与全量口径并行累计，互不影响
+            if (isRequiredCourse(item.nature)) {
+                requiredCredit += credit
+                requiredScoreSum += credit * score
+                requiredCount++
+            } else if (!natureLooksKnown(item.nature)) {
+                // 空值与未知标签都算未识别：单独计数并在界面提示，方便以后补映射
+                unclassified++
+            }
         }
+    }
+
+    val requiredAverage = if (requiredCredit > 0) requiredScoreSum / requiredCredit else 0.0
+    // 绩点 = 4 − 3×(均分−100)²/1600；均分 < 60 时该式给负数，无意义，clamp 到 [0,4]
+    val requiredGpa = if (requiredCredit > 0) {
+        val raw = 4.0 - 3.0 * (requiredAverage - 100.0) * (requiredAverage - 100.0) / 1600.0
+        raw.coerceIn(0.0, 4.0)
+    } else {
+        null
     }
 
     return ScoreStats(
@@ -82,7 +126,35 @@ fun scoreStatsOf(items: List<UrpRepository.ScoreItem>): ScoreStats {
         passCount = pass,
         failCount = fail,
         unknownCount = unknown,
+        requiredCredit = requiredCredit,
+        requiredWeightedAverage = requiredAverage,
+        requiredGpa = requiredGpa,
+        requiredCount = requiredCount,
+        unclassifiedCount = unclassified,
     )
+}
+
+/** 课程性质是否计入「必修」口径。
+ *
+ * 教务的 courseAttributeName 是自由文本，各校写法不同（必修 / 必修课 / 专业必修 / 学科基础课 …），
+ * 所以用关键词包含匹配，而不是枚举等值。
+ * 未识别的取值一律排除（fail-closed）：未知标签更可能是公选/通识/实践环节，
+ * 误纳会把必修绩点虚高；误排至少不会算错必修课本身。未识别门数单独计数并在界面提示。
+ */
+private fun isRequiredCourse(nature: String): Boolean {
+    val n = nature.trim()
+    if (n.isEmpty()) return false
+    if (n.contains("必修")) return true
+    if (listOf("选修", "限选", "任选", "公选", "通识").any { n.contains(it) }) return false
+    return false
+}
+
+/** 课程性质是否为「已识别的必修或已识别的排除项」；空值与未知标签都返回 false */
+private fun natureLooksKnown(nature: String): Boolean {
+    val n = nature.trim()
+    if (n.isEmpty()) return false
+    if (n.contains("必修")) return true
+    return listOf("选修", "限选", "任选", "公选", "通识").any { n.contains(it) }
 }
 
 /** 分数对应的档位文字，用于列表里的颜色与标签 */
