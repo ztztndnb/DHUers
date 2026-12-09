@@ -2652,7 +2652,6 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
                 cur2 = str(data.get("curxqm") or "").strip()
                 if cur2 and not _campus_name_match(cur2, want):
                     stat["campus_mismatch"] = cur2
-            cur_name = str(data.get("curxqm") or "").strip()
         # 服务端返回的校区名：与传入的 campus_name 对比就能看出二次 POST 是否触发
         cur_name = str(data.get("curxqm") or "").strip()
 
