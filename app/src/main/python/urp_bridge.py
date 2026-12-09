@@ -77,6 +77,15 @@ _COOKIE_SNAP = {}
 # 15s：教务站实测可达性差，25s 会让失败路径最坏拖到 200s。
 _SSL_CTX = None
 
+# 「POST 只读响应头即生效」是否已被实测证实（base_url -> bool）。
+# ★ 为什么要记：单栋返回空数组时，无法区分「该栋真没空闲教室」与
+#   「只读头没生效导致服务端没写 position」。前者是正常业务结果，后者需要
+#   读正文重试。既然绝大多数抓取都证明只读头有效，就没必要为每个空楼栋
+#   白付一轮 POST+GET（真机实测北区 003 多花了 430ms）。
+#   一旦某次回退读正文后拿到了非空数据，说明这台服务端确实要求读正文，
+#   就把标记置 False，永久回到「总是读正文」。
+_BODY_SKIP_OK = {}
+
 
 def _ssl_ctx():
     """复用免证书 SSLContext；构造失败返回 None，交由标准库用默认上下文，不炸主流程。"""
@@ -2516,6 +2525,9 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
     import urllib.parse as _p
     base = _norm_base(base_url)
     ctx = _ssl_ctx()          # 模块级复用，见 _ssl_ctx()
+    # 本次调用开始时的「只读头已被证实」状态（写进 fc_timing.log 便于线上看状态）。
+    # 必须在这里取一次：下面的空结果分支会改写 _BODY_SKIP_OK，日志要记的是「进来时」的值。
+    skip_known = bool(_BODY_SKIP_OK.get(base))
     section_path = (sections or "1,2").strip() or "1,2"
     t_all = time.time()
     # 楼栋：position=<校区号>_<楼栋号>；楼栋号为空时用部门约定的 "_n"（= 全部教学楼）。
@@ -2778,20 +2790,34 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         # ★ 回退：单栋查询返回空数组时，「只读响应头」那一跳有可能没让 position 生效
         #   （网关/服务端实现差异）。楼栋号取自 free_classroom_buildings 一定合法，
         #   但「该栋真的没有空教室」与「position 没生效」返回完全相同的 41B 空数组，
-        #   无法区分，所以这种情况宁可多付一次 POST：本次调用内改用「读正文」重试一次。
+        #   无法区分 —— 所以只在「只读头尚未被证实」时才多付一次 POST 读正文重试。
+        #   ★ 自适应（真机实测）：绝大多数抓取都证明只读头有效，北区 003 这种
+        #     「该栋此刻真没空闲教室」的空结果此前每栋白付一轮 POST+GET（多 430ms）。
         if building and not (data.get("spareroomObjList") or []):
-            _timed_post(ignore_body=False)
-            code, txt = _timed_get()
-            if _looks_like_login(txt):
-                raise RuntimeError("NEED_CAPTCHA")
-            if code != 200:
-                raise RuntimeError("空闲教室接口 HTTP %d" % code)
-            try:
-                data = json.loads(txt)
-            except Exception:
-                raise RuntimeError("空闲教室数据格式异常")
-            if "spareroomObjList" not in data:
-                raise RuntimeError("空闲教室数据格式异常")
+            if skip_known:
+                # 只读头已被证实有效 → 空数组就是「该栋此刻没有空闲教室」，
+                # 不再回退读正文（省一轮 POST+GET）
+                stat["body_read_fallback"] = False
+            else:
+                # 尚未证实 → 保守回退一次读正文，若这次拿到数据说明只读头不可用
+                _timed_post(ignore_body=False)
+                code, txt = _timed_get()
+                if _looks_like_login(txt):
+                    raise RuntimeError("NEED_CAPTCHA")
+                if code != 200:
+                    raise RuntimeError("空闲教室接口 HTTP %d" % code)
+                try:
+                    data = json.loads(txt)
+                except Exception:
+                    raise RuntimeError("空闲教室数据格式异常")
+                if "spareroomObjList" not in data:
+                    raise RuntimeError("空闲教室数据格式异常")
+                if (data.get("spareroomObjList") or []):
+                    # 证实必须读正文，以后不再跳过
+                    _BODY_SKIP_OK[base] = False
+                else:
+                    # 读正文也是空 → 确实是没空闲
+                    _BODY_SKIP_OK[base] = True
         if campus_no and campus_name:
             # curxqm 是「显示名」，与 UI 传的 campus_name 常常不完全一致
             # （服务端「东院校区」vs UI「东区」），所以判等放宽成包含匹配。
@@ -2817,6 +2843,13 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
                 cur2 = str(data.get("curxqm") or "").strip()
                 if cur2 and not _campus_name_match(cur2, want):
                     stat["campus_mismatch"] = cur2
+        # ★ 自适应标记：本次「只读响应头」的 POST 之后 GET 拿到了非空数据
+        #   → 实测证实这台服务端的只读头确实生效，以后空楼栋不必再回退。
+        try:
+            if stat.get("post_body_skipped") and (data.get("spareroomObjList") or []):
+                _BODY_SKIP_OK[base] = True
+        except Exception:
+            pass
         # 服务端返回的校区名：与传入的 campus_name 对比就能看出二次 POST 是否触发
         cur_name = str(data.get("curxqm") or "").strip()
 
@@ -2880,4 +2913,6 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
             "post_body_skipped": bool(stat.get("post_body_skipped", False)),
             # true = 本次调用回退过「读正文」的 POST（单栋空结果触发）
             "body_read_fallback": bool(stat.get("body_read_fallback", False)),
+            # true = 进入本次调用时「只读头已被证实有效」，线上据此判断空楼栋是否还在回退
+            "body_skip_known": bool(skip_known),
         })
