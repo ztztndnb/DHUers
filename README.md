@@ -54,7 +54,9 @@
 | --- | --- | --- |
 | ![作业逾期](docs/screenshots/13-homework-overdue.jpg) | ![作业详情](docs/screenshots/14-homework-detail.jpg) | ![作业作答](docs/screenshots/15-homework-answer.jpg) |
 
-<!-- 16-free-classroom.jpg 待补 -->
+| 空闲教室 · 按楼栋懒加载 |
+| --- |
+| ![空闲教室](docs/screenshots/16-free-classroom.jpg) |
 
 更多配图文案见 [PROMO.md](PROMO.md)。
 
