@@ -44,6 +44,10 @@ import com.schedule.rachelding.ui.theme.InkDark
 import com.schedule.rachelding.ui.theme.InkGray
 import com.schedule.rachelding.ui.theme.InkMid
 import com.schedule.rachelding.ui.theme.IsDark
+import com.schedule.rachelding.ui.common.GlassDialog
+import com.schedule.rachelding.ui.common.GlassDialogButton
+import com.schedule.rachelding.ui.theme.cds.CdsBrand
+import com.schedule.rachelding.ui.theme.cds.CdsSurface
 import com.schedule.rachelding.ui.common.SyncSystemBarIcons
 
 /**
@@ -355,78 +359,52 @@ private fun androidx.compose.foundation.layout.RowScope.PayChannelChip(
  */
 @Composable
 internal fun DryerModelPicker(unit: DryerUnit?, s: UJingUiState, model: UJingViewModel) {
-    Dialog(
+    GlassDialog(
         onDismissRequest = { model.dismissDryerModels() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        title = "${unit?.name ?: "吹风机"} · 选择时长",
+        description = "点击档位将创建订单并进入支付",
+        actions = {
+            GlassDialogButton("取消", onClick = { model.dismissDryerModels() }, modifier = Modifier.fillMaxWidth())
+        },
     ) {
-        SyncSystemBarIcons()
-        Column(
-            Modifier
-                .fillMaxWidth(0.88f)
-                .wrapContentHeight()
-                .clip(RoundedCornerShape(CdsRadius.composer))
-                .background(CardWhite).cdsTopHighlight()
-                .border(0.5.dp, com.schedule.rachelding.ui.theme.cds.CdsBorder.hairline, RoundedCornerShape(CdsRadius.composer))
-                .padding(CdsSpace.lg),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(CdsIcons.Air, null, tint = UJingInk, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(CdsSpace.xs))
-                Text(
-                    "${unit?.name ?: "吹风机"} · 选择时长",
-                    fontSize = CdsType.title, fontWeight = FontWeight.Bold, color = InkDark,
-                )
+        if (s.dryerModelsBusy) {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = CdsSpace.lg),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp, color = UJingInk)
+                Spacer(Modifier.width(CdsSpace.sm))
+                Text("正在获取档位…", fontSize = CdsType.bodySm, color = InkGray)
             }
+        } else if (s.dryerModels.isEmpty()) {
+            Text("该设备暂无可用档位", fontSize = CdsType.bodySm, color = InkGray)
             Spacer(Modifier.height(CdsSpace.md))
-
-            if (s.dryerModelsBusy) {
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = CdsSpace.lg),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp, color = UJingInk)
-                    Spacer(Modifier.width(CdsSpace.sm))
-                    Text("正在获取档位…", fontSize = CdsType.bodySm, color = InkGray)
-                }
-            } else if (s.dryerModels.isEmpty()) {
-                Text("该设备暂无可用档位", fontSize = CdsType.bodySm, color = InkGray)
-                Spacer(Modifier.height(CdsSpace.md))
-            } else {
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(CdsSpace.sm)) {
                 s.dryerModels.forEach { m ->
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(bottom = CdsSpace.sm)
+                            .heightIn(min = 64.dp)
                             .clip(RoundedCornerShape(CdsRadius.xl))
-                            .background(if (IsDark) Color.White.copy(alpha = 0.05f) else com.schedule.rachelding.ui.theme.FillRaised)
+                            .background(CdsSurface.s1)
+                            .border(0.5.dp, CdsBrand.border, RoundedCornerShape(CdsRadius.xl))
                             .clickable(enabled = !s.dryerBusy) { model.startDryer(unit ?: return@clickable, m) }
-                            .padding(horizontal = CdsSpace.md, vertical = CdsSpace.md),
+                            .padding(horizontal = CdsSpace.lg, vertical = CdsSpace.md),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(CdsSpace.md),
                     ) {
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CdsSpace.xs)) {
                             Text(m.name, fontSize = CdsType.body, fontWeight = FontWeight.SemiBold, color = InkDark)
-                            Text("${m.minutes} 分钟", fontSize = CdsType.caption, color = InkGray)
+                            Text("${m.minutes} 分钟", fontSize = CdsType.bodySm, color = InkMid)
                         }
                         Text(
                             "￥%.2f".format(m.priceYuan),
-                            fontSize = CdsType.body, fontWeight = FontWeight.Bold, color = UJingInk,
+                            fontSize = CdsType.titleLg, fontWeight = FontWeight.Bold, color = UJingInk,
                         )
                     }
                 }
-            }
-
-            Spacer(Modifier.height(CdsSpace.sm))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(CdsRadius.xl))
-                    .background(if (IsDark) Color.White.copy(alpha = 0.07f) else com.schedule.rachelding.ui.theme.FillSubtle)
-                    .clickable { model.dismissDryerModels() }
-                    .padding(vertical = CdsSpace.md),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("取消", fontSize = CdsType.body, color = InkMid)
             }
         }
     }
