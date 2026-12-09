@@ -2201,6 +2201,156 @@ def login_auto_json(base_url: str = "", account: str = "", password: str = "",
 #      ② GET  /freeClassroom/today/{sections}?dayplus=N 取该校区该节次 JSON。
 # 校区不走 GET 参数（页面前端 data 只有 dayplus，校区靠会话），
 # 这一点与旧 WebView 方案的认知相反，实测 xqh 在 GET 上无效。
+
+# ── 空闲教室耗时日志（真机排查专用）──────────────────────────────────────
+# ★ 为什么不打 logcat：本机 logcat 被平台整段包成 (HKS)…(HKE) 加密块，
+#   Chaquopy 里 Python 的输出在真机上根本读不出来。写文件最稳，路径与 cookie
+#   落在同一个私有目录（<cookieDir>/fc_timing.log），dev 侧 cat 一次就能看全。
+_FC_LOG_MAX_LINES = 200
+_FC_LOG_KEEP_LINES = 100
+
+
+def fc_timing_path() -> str:
+    """耗时日志的落盘路径（cookie 目录拿不到时退到 /tmp）。"""
+    try:
+        return os.path.join(_COOKIE_DIR or "/tmp", "fc_timing.log")
+    except Exception:
+        return "/tmp/fc_timing.log"
+
+
+def _fc_log(rec: dict):
+    """追加一行 JSON 到 fc_timing.log。全程吞异常：写日志失败绝不影响抓取。
+
+    两条硬约束（否则日志会自己把磁盘写满）：
+      · 单行不超过 4KB —— 超长时把字符串字段截到 200 字符再序列化；
+      · 超过 200 行时截断到最近 100 行 —— 每次写完后检查，超了就重写文件。
+    """
+    try:
+        try:
+            line = json.dumps(rec, ensure_ascii=False)
+        except Exception:
+            line = json.dumps({k: str(v) for k, v in rec.items()}, ensure_ascii=False)
+        raw = line.encode("utf-8", "replace")
+        if len(raw) > 4096:
+            slim = {k: (v if isinstance(v, (int, float, bool)) else str(v)[:200])
+                    for k, v in rec.items()}
+            raw = json.dumps(slim, ensure_ascii=False).encode("utf-8", "replace")[:4096]
+        path = fc_timing_path()
+        with open(path, "ab") as f:
+            f.write(raw + b"\n")
+        try:
+            with open(path, "rb") as f:
+                lines = f.readlines()
+            if len(lines) > _FC_LOG_MAX_LINES:
+                keep = lines[-_FC_LOG_KEEP_LINES:]
+                tmp = path + ".tmp"
+                with open(tmp, "wb") as f:
+                    f.writelines(keep)
+                os.replace(tmp, path)
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+
+def _jar_cookies(jar):
+    """把 CookieJar / dict 里的 cookie 抓成普通 dict（兼容三种实现）。"""
+    out = {}
+    try:
+        for c in jar:
+            n = getattr(c, "name", None)
+            v = getattr(c, "value", None)
+            if n is not None:
+                out[n] = v
+    except Exception:
+        pass
+    if not out:
+        try:
+            if hasattr(jar, "get_dict"):
+                d = jar.get_dict()
+                if isinstance(d, dict):
+                    out.update(d)
+        except Exception:
+            pass
+    if not out:
+        try:
+            for k, v in dict(jar).items():
+                out[str(k)] = str(v)
+        except Exception:
+            pass
+    return out
+
+
+def _fc_session(base: str):
+    """取「登录后的内存会话」；没有再退回磁盘 cookie（可能是过期旧会话）。
+
+    磁盘 cookie 有一半概率已失效，但 GET 会据实返回登录页，_looks_like_login
+    就能判出 NEED_CAPTCHA，不会把「过期」误当成「没数据」。
+    """
+    entry = _SESSIONS.get(base)
+    if entry and entry.get("session") is not None:
+        return entry["session"]
+    sess = _new_session()
+    try:
+        _load_cookies(sess, base)
+    except Exception:
+        pass
+    _SESSIONS[base] = {"session": sess, "token": ""}
+    return sess
+
+
+def free_classroom_probe(base_url: str = ""):
+    """轻量探活：3 秒超时，只判断当前会话能不能用，不取数据。
+
+    返回 JSON 字符串：{"state": "ok" | "need_login" | "error", "detail": "..."}
+    ★ 存在的意义：会话失效时，完整抓取要打 2 跳 × 8s 才判出来（16s+），
+      而用户只是想看到验证码。探活一次 GET 首页，3 秒内就能给出结论。
+    """
+    import urllib.request as _u
+    t0 = time.time()
+    base = _norm_base(base_url)
+    path = "/student/teachingResources/freeClassroom/index"
+    state, detail = "error", ""
+    try:
+        sess = _fc_session(base)
+        cookies = {}
+        try:
+            cookies.update(_COOKIE_SNAP.get(base) or {})
+        except Exception:
+            pass
+        try:
+            cookies.update(_jar_cookies(sess.cookies))
+        except Exception:
+            pass
+        hdr = {"User-Agent": UA, "Referer": base + path}
+        if cookies:
+            hdr["Cookie"] = "; ".join("%s=%s" % (k, v) for k, v in cookies.items())
+        req = _u.Request(base + path, headers=hdr)
+        resp = _u.urlopen(req, timeout=3, context=_ssl_ctx())
+        txt = resp.read().decode("utf-8", "replace")
+        code = int(getattr(resp, "status", 0) or 0)
+        final = (getattr(resp, "url", "") or "").lower()
+        if "login" in final or _looks_like_login(txt):
+            state, detail = "need_login", "被重定向到登录页"
+        elif code and code != 200:
+            state, detail = "error", "HTTP %d" % code
+        else:
+            state, detail = "ok", "ok"
+    except Exception as exc:
+        state, detail = "error", "%s: %s" % (type(exc).__name__, exc)
+    # 探活也记账（via="probe"）：这样 fc_timing.log 里能看出「3s 探活 + 抓取」的完整时序
+    try:
+        _fc_log({
+            "ts": int(t0), "campus": "", "sections": "", "dayplus": -1,
+            "need_switch": False, "post_ms": 0, "get_ms": 0,
+            "total_ms": int((time.time() - t0) * 1000), "via": "probe",
+            "result": state, "curxqm": "", "detail": str(detail)[:200],
+        })
+    except Exception:
+        pass
+    return json.dumps({"state": state, "detail": detail}, ensure_ascii=False)
+
+
 def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: str = "",
                          sections: str = "1,2", dayplus: int = 0, need_switch: bool = True):
     """返回 JSON 字符串；会话失效抛 NEED_CAPTCHA。
@@ -2210,60 +2360,32 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
       否则会出现「验证码输完登录成功，但请求仍被判未登录 → 反复弹验证码」。
     ★ POST 切校区与 GET 取数据都用标准库、共用同一份 cookie，Set-Cookie 自动并入。
       会话失效（返回登录页）时抛 NEED_CAPTCHA，Kotlin 侧据此弹一次验证码。
-    ★ 超时一律 10s：教务实测「无会话」单次就要 11~23s（POST 切校区 + GET 各一轮
-      再加上回落 urlopen 的第二轮），10s 能把最坏路径压到 40s 内，剩下的交给 UI 兜底。
+    ★ 超时一律 8s：教务站正常响应 1~3 秒，8 秒足够；压短是为了让失败尽快暴露。
+      旧版的连接复用路径失败即回落，会让单次调用变成 4 跳 × 10s ≈ 40s（真机实测
+      就是这个量级），已在 _post_switch / _get 里停用，见那里的注释。
+    ★ 每次调用把耗时写一行 JSON 到 <cookie 目录>/fc_timing.log（见 _fc_log），
+      真机上判断「慢在哪一跳」只看这一份日志。
     """
     import urllib.request as _u
     import urllib.parse as _p
     base = _norm_base(base_url)
     ctx = _ssl_ctx()          # 模块级复用，见 _ssl_ctx()
     section_path = (sections or "1,2").strip() or "1,2"
+    t_all = time.time()
+    # 耗时记账：一次调用可能打多跳（首次 POST 切校区 / 二次 POST / GET），全部累加
+    stat = {"posts": 0, "post_ms": 0, "post2_ms": 0, "get_ms": 0, "via": ""}
+    result_tag = "ok"
+    cur_name = ""
 
     # 取「登录后的内存会话」；没有再退回磁盘 cookie（可能是过期旧会话，GET 会据实返回登录页）
-    entry = _SESSIONS.get(base)
-    if entry and entry.get("session") is not None:
-        sess = entry["session"]
-    else:
-        sess = _new_session()
-        try:
-            _load_cookies(sess, base)
-        except Exception:
-            pass
-        _SESSIONS[base] = {"session": sess, "token": ""}
+    sess = _fc_session(base)
 
     host = base.replace("https://", "").replace("http://", "").split("/")[0]
 
     # 把会话里的 cookie 取成可更新的字典（兼容 CookieJar 与 dict 两种实现）
-    cookies = {}
-
-    def _collect(jar):
-        out = {}
-        try:
-            for c in jar:
-                n = getattr(c, "name", None)
-                v = getattr(c, "value", None)
-                if n is not None:
-                    out[n] = v
-        except Exception:
-            pass
-        if not out:
-            try:
-                if hasattr(jar, "get_dict"):
-                    d = jar.get_dict()
-                    if isinstance(d, dict):
-                        out.update(d)
-            except Exception:
-                pass
-        if not out:
-            try:
-                for k, v in dict(jar).items():
-                    out[str(k)] = str(v)
-            except Exception:
-                pass
-        return out
-
+    # 实现挪到模块级 _jar_cookies，探活 free_classroom_probe 复用同一份逻辑
     try:
-        cookies = _collect(sess.cookies)
+        cookies = _jar_cookies(sess.cookies)
     except Exception:
         cookies = {}
 
@@ -2350,7 +2472,8 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         conn = None
 
     def _post_switch_urlopen():
-        """原 urlopen 实现原样保留（只把 timeout 25 → 10，并补记 Set-Cookie）。"""
+        """原 urlopen 实现原样保留（timeout 25 → 8，并补记 Set-Cookie）。"""
+        # 8s 的依据：教务站正常响应 1~3 秒；超时只是为了不让失败路径拖长
         data = _p.urlencode({
             "position": str(campus_no).strip() + "_n",
             "xqm": (campus_name or "").strip(),
@@ -2358,7 +2481,7 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         req = _u.Request(base + "/student/teachingResources/freeClassroom/today", data=data,
                          headers=dict(_hdr(), **{"Content-Type": "application/x-www-form-urlencoded"}),
                          method="POST")
-        resp = _u.urlopen(req, timeout=10, context=ctx)
+        resp = _u.urlopen(req, timeout=8, context=ctx)
         _absorb_set_cookie(resp.headers)
         resp.read()
 
@@ -2388,23 +2511,33 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
             raise RuntimeError("POST 需要跟随跳转，回落 urlopen")
 
     def _post_switch():
-        try:
-            _post_switch_conn()
-        except Exception:
-            _close_conn()      # 连接状态可能已脏，丢掉再回落
-            _post_switch_urlopen()
+        """POST 切校区：直接走 urlopen（连接复用已停用，原因见下）。"""
+        # ★ 停用连接复用（真机排查结论）：真机上 conn 路径几乎每次都会失败
+        #   （keep-alive 被服务端关掉 / 服务端回 3xx 要跟跳转），失败后回落 urlopen，
+        #   等于每次抓取白付一轮 10s 超时，单次调用直接翻倍到 40s 量级。
+        #   _post_switch_conn / _get_conn / _conn / _close_conn 全部保留，恢复方法：
+        #       try:
+        #           _post_switch_conn()
+        #       except Exception:
+        #           _close_conn()      # 连接状态可能已脏，丢掉再回落
+        #           _post_switch_urlopen()
+        #   恢复后先用 fc_timing.log 的 via 字段确认真的走了 conn（via=="conn"）。
+        _post_switch_urlopen()
 
     def _get_urlopen():
-        """原 urlopen 实现原样保留（timeout 25 → 15，并补上 Set-Cookie 解析）。"""
+        """原 urlopen 实现原样保留（timeout 25 → 8，并补上 Set-Cookie 解析）。"""
+        # 8s 的依据同 POST：教务站正常 1~3 秒，超时只为让失败尽快暴露
+        stat["via"] = "urlopen"
         url = (base + "/student/teachingResources/freeClassroom/today/" +
                section_path + "?dayplus=" + str(int(dayplus)))
         req = _u.Request(url, headers=dict(_hdr(), **{"X-Requested-With": "XMLHttpRequest"}))
-        r = _u.urlopen(req, timeout=10, context=ctx)
+        r = _u.urlopen(req, timeout=8, context=ctx)
         # ★ 旧版这里直接丢弃 Set-Cookie，JSESSIONID 轮换就丢了，这里补上。
         _absorb_set_cookie(r.headers)
         return r.getcode(), r.read().decode("utf-8", "replace")
 
     def _get_conn():
+        stat["via"] = "conn"       # 保留路径：恢复连接复用时据此确认真的走了 conn
         path = ("/student/teachingResources/freeClassroom/today/" +
                 section_path + "?dayplus=" + str(int(dayplus)))
         c = _conn()
@@ -2423,16 +2556,38 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         return status, raw.decode("utf-8", "replace")
 
     def _get():
-        try:
-            return _get_conn()
-        except Exception:
-            _close_conn()
-            return _get_urlopen()
+        """GET 取数据：直接走 urlopen（连接复用已停用，原因见 _post_switch）。"""
+        # 连接复用路径在真机上疑似每次失败并触发回落，导致单次抓取耗时翻倍
+        # （10s×2×2 跳）。先停用，保留 _get_conn / _post_switch_conn 供以后排查后恢复。
+        # 恢复方法：换回下面三行
+        #     try: return _get_conn()
+        #     except Exception: _close_conn(); return _get_urlopen()
+        return _get_urlopen()
+
+
+    def _timed_post():
+        """POST 切校区并记账（首次记 post_ms，二次记 post2_ms）。"""
+        t0 = time.time()
+        _post_switch()
+        ms = int((time.time() - t0) * 1000)
+        stat["posts"] += 1
+        if stat["posts"] == 1:
+            stat["post_ms"] = ms
+        else:
+            stat["post2_ms"] += ms
+
+
+    def _timed_get():
+        """GET 取数据并记账；两次 GET 的耗时会累加进 get_ms。"""
+        t0 = time.time()
+        r = _get()
+        stat["get_ms"] += int((time.time() - t0) * 1000)
+        return r
 
     try:
         if campus_no and need_switch:
-            _post_switch()
-        code, txt = _get()
+            _timed_post()
+        code, txt = _timed_get()
         if _looks_like_login(txt):
             raise RuntimeError("NEED_CAPTCHA")
         if code != 200:
@@ -2454,8 +2609,8 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
                     if matched:
                         _CAMPUS_OK[base] = str(campus_no)
                     else:
-                        _post_switch()
-                        code, txt = _get()
+                        _timed_post()
+                        code, txt = _timed_get()
                         if _looks_like_login(txt):
                             raise RuntimeError("NEED_CAPTCHA")
                         data = json.loads(txt)
@@ -2467,11 +2622,14 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
             except Exception:
                 # 快照/记账机制出问题时，原样回落旧逻辑：显示名严格判等
                 if str(data.get("curxqm") or "") != campus_name:
-                    _post_switch()
-                    code, txt = _get()
+                    _timed_post()
+                    code, txt = _timed_get()
                     if _looks_like_login(txt):
                         raise RuntimeError("NEED_CAPTCHA")
                     data = json.loads(txt)
+        # 服务端返回的校区名：与传入的 campus_name 对比就能看出二次 POST 是否触发
+        cur_name = str(data.get("curxqm") or "").strip()
+
         # 回写会话 cookie 并尝试落盘，供成绩/考试/后台保活复用。
         # ★ 优化 1：http.cookiejar.CookieJar 没有 requests 的 .set(name, value, domain=, path=)，
         #   旧写法每次都抛 AttributeError 被吞掉，cookie 回写从未生效。改用 _jar_set。
@@ -2496,10 +2654,32 @@ def free_classroom_fetch(base_url: str = "", campus_no: str = "", campus_name: s
         except Exception:
             pass
         return json.dumps(data, ensure_ascii=False)
-    except RuntimeError:
+    except RuntimeError as exc:
+        msg = str(exc or "")
+        # 会话失效是「预期内的异常」，单独归类，便于日志里一眼区分
+        result_tag = "need_captcha" if "NEED_CAPTCHA" in msg else "error:" + msg[:100]
         raise
     except Exception as e:
+        result_tag = "error:%s" % (str(e)[:100],)
         raise RuntimeError("空闲教室抓取失败：%s" % (e,))
     finally:
         # 优化 2：复用的连接无论成败都关掉并置 None，下次调用重新握手，不泄漏 socket
         _close_conn()
+        # ★ 耗时记账（本次改动的核心产出）：一次调用一行 JSON。
+        #   真机慢在哪一跳只看这份日志；logcat 被平台加密，读不出来。
+        _fc_log({
+            "ts": int(t_all),
+            "campus": campus_no,
+            "campus_name": campus_name,
+            "sections": section_path,
+            "dayplus": int(dayplus),
+            "need_switch": bool(need_switch),
+            "post_ms": int(stat["post_ms"]),
+            "post2_ms": int(stat["post2_ms"]),
+            "get_ms": int(stat["get_ms"]),
+            "total_ms": int((time.time() - t_all) * 1000),
+            "via": stat["via"] or "none",
+            "result": result_tag,
+            "curxqm": cur_name,
+            "posts": int(stat["posts"]),
+        })

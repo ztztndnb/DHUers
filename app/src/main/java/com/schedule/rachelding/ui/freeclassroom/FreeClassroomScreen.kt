@@ -93,6 +93,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import java.io.File
@@ -131,6 +133,15 @@ private const val LOAD_TIMEOUT_MS = 18_000L
 
 /** 兜底之后再过 1s 才让 withTimeoutOrNull 取消尝试序列，保证看门狗的文案先落地。 */
 private const val LOAD_CANCEL_MS = LOAD_TIMEOUT_MS + 1_000L
+
+/**
+ * 磁盘缓存的保鲜期。
+ *
+ * 内存 cache 只在进程内有效，退出即销毁，冷启动进页面永远是一块灰骨架。
+ * 空闲教室的口径是「这一节有没有空」，6 小时内的数据基本还对得上；
+ * 更旧的直接不显示，免得把过期空教室当成现在有空。
+ */
+private const val DISK_CACHE_TTL_MS = 6 * 60 * 60 * 1000L
 
 /**
  * 把抓取异常翻成能区分的文案。
@@ -248,15 +259,93 @@ fun FreeClassroomScreen(
         runCatching { orderFile(campus.no).writeText(shown.joinToString("\n") { buildingKey(it) }) }
     }
 
+    fun cacheFile(key: String) =
+        File(context.filesDir, "free_classroom_cache_" + key.replace('|', '_') + ".json")
+
+    /**
+     * 读磁盘缓存。文件不存在 / 超过 6 小时 / JSON 坏掉，一律返回 null。
+     *
+     * 缓存只是加速手段，解析失败绝不能把异常抛到主流程里去（否则冷启动直接白屏）。
+     */
+    fun readDiskCache(key: String): UrpRepository.Result<*>? {
+        return try {
+            val f = cacheFile(key)
+            if (!f.exists()) return null
+            val obj = JSONObject(f.readText())
+            if (System.currentTimeMillis() - obj.optLong("ts", 0L) > DISK_CACHE_TTL_MS) return null
+            val arr = obj.optJSONArray("buildings") ?: return null
+            val list = buildList<UrpRepository.FreeBuilding> {
+                for (i in 0 until arr.length()) {
+                    val b = arr.optJSONObject(i) ?: continue
+                    val rArr = b.optJSONArray("rooms") ?: JSONArray()
+                    val rooms = buildList<UrpRepository.FreeRoom> {
+                        for (j in 0 until rArr.length()) {
+                            val r = rArr.optJSONObject(j) ?: continue
+                            add(
+                                UrpRepository.FreeRoom(
+                                    classroom = r.optString("classroom"),
+                                    seats = r.optString("seats"),
+                                    floor = r.optString("floor"),
+                                )
+                            )
+                        }
+                    }
+                    if (rooms.isNotEmpty()) {
+                        add(
+                            UrpRepository.FreeBuilding(
+                                no = b.optString("no"),
+                                name = b.optString("name"),
+                                rooms = rooms,
+                            )
+                        )
+                    }
+                }
+            }
+            if (list.isEmpty()) return null
+            UrpRepository.Result(list, note = obj.optString("campus"))
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** 写磁盘缓存；任何异常静默吞掉（写失败只影响「下次能不能秒出」，不该影响本次展示）。 */
+    fun writeDiskCache(key: String, list: List<UrpRepository.FreeBuilding>, note: String) {
+        runCatching {
+            val arr = JSONArray()
+            for (b in list) {
+                val rooms = JSONArray()
+                for (r in b.rooms) {
+                    rooms.put(
+                        JSONObject().put("classroom", r.classroom)
+                            .put("seats", r.seats).put("floor", r.floor)
+                    )
+                }
+                arr.put(JSONObject().put("no", b.no).put("name", b.name).put("rooms", rooms))
+            }
+            val obj = JSONObject()
+                .put("ts", System.currentTimeMillis())
+                .put("campus", note)
+                .put("buildings", arr)
+            cacheFile(key).writeText(obj.toString())
+        }
+    }
+
     suspend fun apply(r: UrpRepository.Result<*>) {
         @Suppress("UNCHECKED_CAST")
         val list = r.items as List<UrpRepository.FreeBuilding>
         // 教室排序 + 读取本地拖拽顺序都要读盘，挪到 IO 线程，只把结果赋值回主线程
         val no = campus.no
-        val sorted = withContext(Dispatchers.IO) { sortBySaved(sortRooms(list), no) }
+        val note = r.note.ifBlank { campus.name }
+        val diskKey = "$no|$sections|$dayplus"
+        val sorted = withContext(Dispatchers.IO) {
+            val s = sortBySaved(sortRooms(list), no)
+            // 顺手落一份磁盘缓存：下次进页面（含 App 重启后）先秒出旧数据再刷新
+            writeDiskCache(diskKey, s, note)
+            s
+        }
         shown = sorted
         totalRooms = list.sumOf { it.rooms.size }
-        actualCampus = r.note.ifBlank { campus.name }
+        actualCampus = note
         loadedOnce = true
         expanded.clear()
         lastCampusNo = campus.no
@@ -275,11 +364,46 @@ fun FreeClassroomScreen(
                 return
             }
         }
-        loader.loading = true
+        // ★ 切校区判定必须在任何 apply() 之前算好：apply 会把 lastCampusNo 改成
+        //   当前校区，之后再算就永远是 false —— 而服务端会话其实还停在上一个校区。
+        var needSwitch = campus.no != lastCampusNo
+
+        // 磁盘缓存：进程重启后内存 cache 是空的，这里先秒出旧数据，再在后台静默刷新。
+        // force（用户主动点刷新）不读缓存，保持「点刷新就是真的去拿新的」。
+        var shownFromDisk = false
+        if (!force) {
+            readDiskCache(key)?.let { cached ->
+                slowHint = false
+                loader.error = null
+                loader.loading = false
+                apply(cached)
+                shownFromDisk = true
+            }
+        }
+        // 有磁盘缓存就直接显示数据、不再盖骨架屏；没有才走骨架屏
+        if (!shownFromDisk) loader.loading = true
         loader.error = null
         slowHint = false
+
+        // ★ 先花 3 秒探活：会话失效时立刻弹验证码，不用等完整抓取的两跳超时。
+        //   只在首次抓取（非 force 重试）时探活，重试路径不再多等 3 秒；
+        //   探活本身抛异常一律当「会话可用」继续抓，绝不因为探活失败误弹验证码。
+        if (!force) {
+            val alive = try {
+                urp.probeFreeClassroom()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                true
+            }
+            if (!alive) {
+                loader.loading = false
+                sheetOpen = false
+                loader.beginLogin()
+                return
+            }
+        }
         var lastErr: String? = null
-        var needSwitch = campus.no != lastCampusNo
         val attempt: suspend () -> UrpRepository.Result<*>? = {
             try {
                 urp.fetchFreeClassroom(campus.no, campus.name, sections, dayplus, needSwitch)

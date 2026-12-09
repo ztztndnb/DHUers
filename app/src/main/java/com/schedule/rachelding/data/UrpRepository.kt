@@ -707,6 +707,31 @@ class UrpRepository(
     // ── 空闲教室 ─────────────────────────────────────────────────────────
 
     /**
+     * 轻量探活：3 秒内判断会话是否可用，避免为了弹验证码白等十几秒。
+     *
+     * Python 侧 [urp_bridge.free_classroom_probe] 只 GET 一次空闲教室首页
+     * （timeout=3），靠「有没有被打回登录页」判断会话死活：不取数据、不切校区、
+     * 不解析 JSON，所以它比 [fetchFreeClassroom] 便宜一个数量级。
+     *
+     * 返回 `true` = 会话可用（可以放心去抓），`false` = 需要登录或出错。
+     *
+     * ★ 探活本身异常（Python 没起来、返回不是 JSON、调用超时）一律当「可用」：
+     *   探活只是优化项，绝不能因为探活失败就误弹验证码框。
+     */
+    suspend fun probeFreeClassroom(): Boolean = withContext(Dispatchers.IO) {
+        runCatching { configureStorage() }
+        try {
+            ensurePython()
+            val raw = Python.getInstance().getModule("urp_bridge")
+                .callAttr("free_classroom_probe", "")
+                .toJava(String::class.java)
+            JSONObject(raw.orEmpty()).optString("state").equals("ok", ignoreCase = true)
+        } catch (e: Exception) {
+            true
+        }
+    }
+
+    /**
      * 查某校区、某节次、某天的空闲教室。
      *
      * 校区必须由 Python 侧先 POST 进会话再 GET（GET 的 xqh 参数实测无效，
