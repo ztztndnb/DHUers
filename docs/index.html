@@ -384,6 +384,10 @@ h1 { transition-delay: .05s; }
         <p>直连教务导入课表，节次自动对齐；多周视图、单双周、非本周淡化，上课提醒不迟到</p>
       </div>
       <div class="item">
+        <div class="k"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M3.5 9.5h17M12 9.5v11"/></svg></i>空闲教室</div>
+        <p>原生界面，校区 / 日期 / 节次三段筛选；按楼栋懒加载，切校区只列楼栋，点开某栋才查该栋教室，不再一次拉全校。</p>
+      </div>
+      <div class="item">
         <div class="k"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4.5h9.5L20 9v10.5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-14a1 1 0 0 1 1-1Z"/><path d="M15 4.5V9h4.5"/><path d="M8.5 13h7M8.5 16.5h4.5"/></svg></i>作业</div>
         <p>未交、今天、已完成、已截止四种视图；作答页支持选择题、填空、简答与图片上传，可暂存与交卷</p>
       </div>
@@ -393,7 +397,7 @@ h1 { transition-delay: .05s; }
       </div>
       <div class="item">
         <div class="k"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></i>成绩查询</div>
-        <p>按学期看成绩、均分、绩点与总学分，考试安排一起看</p>
+        <p>按学期看成绩、均分、绩点与总学分，考试安排一起看。绩点只统计必修课，按必修学分加权均分换算（4 − 3×(均分−100)²/1600），总学分与通过数仍按全量</p>
       </div>
       <div class="item">
         <div class="k"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C9.5 4.8 6.6 4.5 4 5.2v12.3c2.6-.7 5.5-.4 8 1.3 2.5-1.7 5.4-2 8-1.3V5.2c-2.6-.7-5.5-.4-8 1.3Z"/><path d="M12 6.5v13"/></svg></i>学习计划</div>
@@ -401,11 +405,11 @@ h1 { transition-delay: .05s; }
       </div>
       <div class="item">
         <div class="k"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg></i>座位预约</div>
-        <p>场馆、楼层、座位图全流程，扫码签到与离座，收藏可拖动排序</p>
+        <p>场馆、楼层、座位图全流程，扫码签到与扫码离座（<b>未实测</b>），收藏可拖动排序</p>
       </div>
       <div class="item">
         <div class="k"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5c3.6 4.2 5.5 7.2 5.5 10a5.5 5.5 0 1 1-11 0c0-2.8 1.9-5.8 5.5-10Z"/></svg></i>洗衣饮水</div>
-        <p>扫码启动洗衣机与饮水机，洗完提醒、盯店空位，筒自洁与按时长烘干</p>
+        <p>扫码启动洗衣机与饮水机，洗完提醒、盯店空位，筒自洁与按时长烘干；吹风扫码选档 + 蓝牙直连启动（<b>暂不可用</b>）</p>
       </div>
       <div class="item">
         <div class="k"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12z"/></svg></i>宿舍电费</div>
@@ -437,7 +441,7 @@ h1 { transition-delay: .05s; }
       </div>
       <div class="item">
         <div class="k"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M20.5 4v4.5H16"/></svg></i>应用内更新</div>
-        <p>启动静默检查新版本，应用内下载 APK 直接安装</p>
+        <p>启动静默检查新版本，默认走 Gitee 的 update.json，GitHub Releases 作为备选；应用内下载 APK 直接安装</p>
       </div>
     </div>
   </section>
@@ -460,6 +464,7 @@ h1 { transition-delay: .05s; }
       <img src="./screenshots/07-washer-store.jpg" alt="洗衣房" loading="lazy" width="720" height="1560" decoding="async">
       <img src="./screenshots/08-washer-order.jpg" alt="洗衣订单" loading="lazy" width="720" height="1560" decoding="async">
       <img src="./screenshots/09-washer-list.jpg" alt="洗衣列表" loading="lazy" width="720" height="1560" decoding="async">
+      <img src="./screenshots/16-free-classroom.jpg" alt="空闲教室 · 按楼栋懒加载" loading="lazy" width="720" height="1560" decoding="async">
     </div>
   </section>
 
