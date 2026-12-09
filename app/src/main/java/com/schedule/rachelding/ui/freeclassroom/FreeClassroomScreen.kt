@@ -991,23 +991,39 @@ fun FreeClassroomScreen(
 
     // ── 验证码
     if (isTgu && loader.captchaVisible) {
-        val fetch: suspend () -> UrpRepository.Result<*> =
-            { urp!!.fetchFreeClassroom(campus.no, campus.name, sections, dayplus, true) }
-        val applyCb: (List<*>) -> Unit = { raw ->
-            @Suppress("UNCHECKED_CAST")
-            val list = raw as List<UrpRepository.FreeBuilding>
-            cache["${campus.no}|$sections|$dayplus"] =
-                UrpRepository.Result(list, note = actualCampus, needsLogin = false)
-            shown = sortBySaved(sortRooms(list), campus.no)
-            totalRooms = list.sumOf { it.rooms.size }
-            actualCampus = campus.name
-            loadedOnce = true
-            lastCampusNo = campus.no
-            // 登录后拿到的是全量（走的是老路径），懒加载状态一并对齐，免得点开一栋又发一次单栋请求
-            lazyMode = false
-            listCampus = null
-            expandedBuildings.clear()
-            loadingBuildings.clear()
+        /**
+         * ★ 验证码登录成功后的「首次取数」也走懒加载。
+         *
+         * submitCaptcha 的约定是：验证码通过后调一次 [fetch]，成功后把 items 交给 onItems 铺屏。
+         * 老代码这一跳是 fetchFreeClassroom(...)（整个校区一次拉全量），于是刚做好的
+         * 「切校区只列楼栋、点开才查该栋」在登录成功的瞬间被抹掉：用户只想看楼栋表，
+         * 却等了一次全校教室的大查询，懒加载等于白做。
+         *
+         * 现在 [fetch] 不再查教室，只负责把懒加载的当前状态补齐：
+         *   · 已经是本校区的懒加载列表 → reloadOpened()，只重拉已展开的那几栋；
+         *   · 其它（首次进本校区 / 还没有楼栋表）→ loadBuildingsNow(true)，只拉楼栋表。
+         * 返回空结果是刻意的：shown 由上面两条路径自己铺，onItems 只做收尾。
+         */
+        val fetch: suspend () -> UrpRepository.Result<*> = {
+            if (lazyMode && listCampus == campus.no) {
+                reloadOpened()
+            } else {
+                loadBuildingsNow(true)
+            }
+            UrpRepository.Result(
+                emptyList<UrpRepository.FreeBuilding>(),
+                note = campus.name,
+                needsLogin = false,
+            )
+        }
+        /**
+         * 收尾回调：数据已由 reloadOpened / loadBuildingsNow 铺好，这里只复位读取态。
+         * ★ 不要在这里回写 cache / shown / lazyMode / expandedBuildings：
+         *   一写就成了「全量结果」，懒加载状态会被再次重置。
+         */
+        val applyCb: (List<*>) -> Unit = { _ ->
+            loader.loading = false
+            slowHint = false
         }
         CaptchaDialog(
             image = loader.captchaImage,
