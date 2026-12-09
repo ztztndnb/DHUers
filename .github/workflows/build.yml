@@ -176,7 +176,9 @@ jobs:
         with:
           name: SchedR-${{ env.SIGNED == 'yes' && 'release' || 'debug' }}
           path: app/build/outputs/apk/*/*.apk
-          retention-days: 14
+          # ★ 免费额度只有 0.5 GB，单个 APK 约 33 MB，14 天保留会把配额撑满；
+          #   artifact 只是中转，产物已有 Release 与本机 /workspace/builds 留存，所以压到 2 天。
+          retention-days: 2
           if-no-files-found: error
           # APK 里已经是压缩过的 dex/资源，再压一遍只花时间不长个儿
           compression-level: 0
