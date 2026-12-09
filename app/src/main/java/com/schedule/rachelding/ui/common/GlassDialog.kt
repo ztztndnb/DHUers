@@ -34,6 +34,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.kyant.backdrop.Backdrop
 import com.schedule.rachelding.ui.glass.GlassElevation
 import com.schedule.rachelding.ui.glass.liquidGlassSurface
+import com.schedule.rachelding.ui.theme.BarCenterVeil
+import com.schedule.rachelding.ui.theme.BarScrim
 import com.schedule.rachelding.ui.theme.BarTopGlint
 import com.schedule.rachelding.ui.theme.GlassEdge
 import com.schedule.rachelding.ui.theme.cds.CdsBorder
@@ -151,17 +153,25 @@ internal fun GlassDialogPanel(
                 .then(enter)
                 .liquidGlassSurface(
                     backdrop = liquidGlass,
-                    // 厚玻璃浮层档：垫层色 GlassElevatedColor（浅色 88% 白 / 深色接近不透明），
-                    // 表单里全是要读的文字，不能像底栏那样通透。
-                    elevation = GlassElevation.Elevated,
-                    lensDp = 12.dp,
+                    // ★ 和底栏 / 底栏功能面板同档：Chrome（这一档自己不带垫层色）。
+                    //   试过 Elevated —— 本仓库自己的经验（BottomSheetPanel 顶部注释）就是
+                    //   「只传 Elevated + corner，结果看起来是半透明白块，不是玻璃」，
+                    //   0.88 的垫层会把折射全压掉。所以垫层改由下面的 onSurface 手画，
+                    //   厚度按「表单要读字」取到 0.59 左右（灰画布上仍看得见模糊与折射）。
+                    elevation = GlassElevation.Chrome,
+                    lensDp = 24.dp,
                     corner = CdsRadius.composer,
                     // 大卡片压在画布上，外投影与高光都收着（同 BottomSheetPanel 的口径）
                     shadowAlpha = 0.10f,
                     highlightAlpha = 0.55f,
                     edgeColor = GlassEdge,
-                    // 顶缘高光条：和底栏 ③ 同一口径（BarTopGlint → 透明，2dp）
                     onSurface = {
+                        // ① 基础遮罩：与底栏功能面板完全同一个基数（BarScrim + 0.10）
+                        drawRect(BarScrim.copy(alpha = BarScrim.alpha + 0.10f))
+                        // ② 通铺垫层：面板内部铺满表单，不能像底栏那样两端透明，
+                        //    所以把 BarCenterVeil 从「中间 80% 渐变」改成整块通铺
+                        drawRect(BarCenterVeil)
+                        // ③ 顶缘 2dp 高光条（底栏 ③ 同一口径）
                         drawRect(
                             Brush.verticalGradient(
                                 listOf(BarTopGlint, Color.Transparent),
