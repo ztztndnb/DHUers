@@ -1,6 +1,6 @@
 # SchedR 开发文档
 
-> 版本：v2.1.70　|　包名：`com.schedule.rachelding`　|　文档随代码演进，落地细节以源码为准。
+> 版本：v2.1.71　|　包名：`com.schedule.rachelding`　|　文档随代码演进，落地细节以源码为准。
 
 ---
 

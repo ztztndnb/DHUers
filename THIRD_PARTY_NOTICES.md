@@ -1,6 +1,6 @@
-有梧 / 开源许可说明
+# 第三方组件与许可
 
-有梧本身采用 MIT 协议，见 LICENSE。以下第三方组件仍遵循各自许可证。
+SchedR 本身采用 MIT 协议，见 LICENSE。以下第三方组件仍遵循各自许可证。
 
 本机主要依赖：
 - AndroidX / Jetpack Compose / DataStore / WorkManager：Apache-2.0
@@ -11,6 +11,8 @@
 - life-798、LinYu：MIT（下附许可）
 - Xuexitong-mcp：MIT（下附许可）
 - backdrop / shapes：Apache-2.0
+
+快递模块移植自 [码上取 MaShangQu-APP](https://github.com/njpemo/MaShangQu-APP)（MIT License），本项目只做了裁剪与界面接入。
 
 life-798: https://github.com/nocookies111/life-798
 

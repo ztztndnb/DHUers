@@ -4,9 +4,9 @@
 
 ## 环境
 
-- JDK 17
+- JDK 21（CI）/ Java 17（compileOptions）
 - Android SDK Platform 36、Build-Tools 36.0.0、Platform-Tools
-- Python 3.13（构建机）
+- Python 3.12（Chaquopy）
 - Gradle 8.14.3，使用仓库内的 wrapper
 
 在 Android Studio 中打开项目，或设置 JAVA_HOME 并创建本机 local.properties，将 sdk.dir 指向 Android SDK。SDK、JDK 的路径由你的安装位置决定，不需要开发者原来的目录。
