@@ -760,4 +760,26 @@ class UJingApi(
         "orders/$orderId/cancel", CODE_WASHER, token,
         JSONObject().put("orderId", orderId),
     )
+
+    /**
+     * 取消吹风订单。
+     *
+     * ★ 端点与洗衣机同一个：`orders/{orderId}/cancel`，只是 x-app-code 用 FA。
+     *   实测（2026-12-09）：FA 与 BA 对该端点的响应逐字节相同，属同一路由。
+     * ★ orderId 在服务端是 int32：protojson 接受 JSON 字符串，但要求
+     *   纯十进制、无前导零、且在 [-2147483648, 2147483647] 内，否则 400 CODEC。
+     *   这里先做范围与格式校验，超范围直接给出明确错误，不让它变成莫名的 CODEC。
+     */
+    fun dryerCancelOrder(token: String, orderId: String): Result {
+        val id = orderId.trim()
+        val n = id.toLongOrNull()
+            ?: throw ApiException("订单号格式异常：$id", -1)
+        if (n < Int.MIN_VALUE.toLong() || n > Int.MAX_VALUE.toLong()) {
+            throw ApiException("订单号超出服务端范围（$id），无法取消", -1)
+        }
+        // 规范化：Long -> String 天然无前导零（"0123" -> "123"）。
+        // 服务端 protojson 遇到前导零直接 400 CODEC，所以必须在这里抹掉。
+        val canon = n.toString()
+        return post("orders/$canon/cancel", CODE_DRYER, token, JSONObject().put("orderId", canon))
+    }
 }

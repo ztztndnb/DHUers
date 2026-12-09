@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.schedule.rachelding.data.ujing.UJingApi
 import com.schedule.rachelding.data.ujing.UJingStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -83,6 +84,23 @@ data class DryerModel(
     val name: String,
     val minutes: Int,
     val priceYuan: Double,
+)
+
+/**
+ * 服务端记着的「未完成吹风订单」（`controlBox/orders/running` 数组里的一条）。
+ *
+ * ★ 为什么需要它：吹风机链路原本没有任何取消/释放调用，
+ *   付款后 BLE 没发成功、或人走开让单超时，服务端仍记着这单在跑，
+ *   于是设备表现为「使用中」，用户连自己刚下的单都被挡住。
+ *   这里把服务端的在途单捞出来，交给用户自己决定要不要取消。
+ *
+ * 只留界面要用的三样：订单号（取消要用）、状态、下单时间。
+ */
+data class DryerRunningOrder(
+    val orderId: String,
+    val statusText: String = "",
+    /** 已转成本地时区的下单时间（MM-dd HH:mm）；服务端没给就是空串 */
+    val timeText: String = "",
 )
 
 /** 店铺小票档位（priceFen 单位【分】）。 */
@@ -300,6 +318,10 @@ data class UJingUiState(
     val dryerModelsBusy: Boolean = false,
     /** 当前档位弹窗对应的子设备 ID；空串表示不显示弹窗 */
     val dryerModelsFor: String = "",
+    /** 服务端记着的未完成吹风订单明细（进吹风页时查一次） */
+    val dryerRunning: List<DryerRunningOrder> = emptyList(),
+    /** 未完成吹风订单条数；> 0 时吹风页顶部出现提示条 */
+    val dryerLeftover: Int = 0,
 
     // ── 充值（店铺小票）──
     val rechargeDialog: Boolean = false,
@@ -421,6 +443,12 @@ class UJingViewModel(
     /** 上次 changeWithScan 的会话，同一台设备短时间内复用 */
     private var waterSession: WaterSession? = null
 
+    /** 吹风状态轻量刷新的在途 Job：轮询与手动刷新撞车时只跑一个 */
+    private var dryerStatusJob: Job? = null
+
+    /** 当前用户未完成的吹风订单（来自 controlBox/orders/running） */
+    private var runningDryerOrders: List<DryerRunningOrder> = emptyList()
+
     companion object {
         private const val TAG_WATER = "UJingWater"
         private const val TAG_STORES = "UJingStores"
@@ -458,7 +486,12 @@ class UJingViewModel(
         when (tab) {
             UJingTab.Water -> if (_state.value.loggedIn) Unit
             UJingTab.Shower -> if (_state.value.loggedIn) loadShower()
-            UJingTab.Dryer -> if (_state.value.loggedIn) loadDryers()
+            UJingTab.Dryer -> if (_state.value.loggedIn) {
+                // ★ 进吹风页除了拉设备列表，还要查一次「服务端记着的未完成订单」：
+                //   上次没发成功的单会一直占着设备，用户站在机器旁只会看到「使用中」。
+                loadDryers()
+                checkRunningDryerOrders()
+            }
             UJingTab.Washer -> Unit
         }
     }
@@ -707,10 +740,12 @@ class UJingViewModel(
         viewModelScope.launch {
             store.logout()
             token = ""
+            runningDryerOrders = emptyList()
             _state.update {
                 it.copy(
                     loggedIn = false, nick = "", college = "",
                     balanceFen = -1L, dryers = emptyList(),
+                    dryerRunning = emptyList(), dryerLeftover = 0,
                     shower = ShowerInfo(), waterOrderId = "",
                     washerDeviceId = "", washerPrograms = emptyList(),
                 )
@@ -1322,6 +1357,122 @@ class UJingViewModel(
         }
     }
 
+    /**
+     * 只刷新吹风设备状态，不重新扫 hub、不重拉设备列表。
+     *
+     * ★ 为什么不直接调 loadDryers()：那个会重新调 scan + info 两个接口，
+     *   15 秒一轮太重；状态只需要逐台打 /status。
+     * ★ 加 in-flight 守卫：轮询和用户手动刷新可能撞在一起。
+     */
+    fun refreshDryerStatuses() {
+        if (token.isBlank()) return
+        if (dryerStatusJob?.isActive == true) return
+        dryerStatusJob = viewModelScope.launch {
+            val st = _state.value
+            if (!st.loggedIn || st.dryers.isEmpty()) return@launch
+            // 逐台打 /status。单台失败保留旧值，不要让一次网络抖动把界面清空。
+            val updated = withContext(Dispatchers.IO) {
+                st.dryers.map { unit ->
+                    if (unit.subDeviceId.isBlank()) return@map unit
+                    val live = runCatching { api.dryerStatus(token, unit.subDeviceId) }.getOrNull()
+                    if (live?.ok == true) {
+                        val s = live.obj?.optInt("status", unit.status) ?: unit.status
+                        val reason = live.obj?.optString("reason").orEmpty()
+                        unit.copy(status = s, reason = reason)
+                    } else unit
+                }
+            }
+            _state.update { it.copy(dryers = updated) }
+        }
+    }
+
+    /**
+     * 查一次服务端记着的未完成吹风订单（`controlBox/orders/running`）。
+     *
+     * ★ 以前吹风链路没有任何「查残留 / 取消」的入口，
+     *   付款后 BLE 没发成功的那一单会永远挂在服务端，设备表现为「使用中」。
+     */
+    fun checkRunningDryerOrders() {
+        if (token.isBlank()) return
+        viewModelScope.launch {
+            val r = runCatching {
+                withContext(Dispatchers.IO) { api.dryerRunningOrders(token) }
+            }.getOrNull()
+            runningDryerOrders = if (r?.ok == true) parseRunningDryers(r) else emptyList()
+            _state.update {
+                it.copy(dryerRunning = runningDryerOrders, dryerLeftover = runningDryerOrders.size)
+            }
+        }
+    }
+
+    /**
+     * 解析 `controlBox/orders/running`。
+     *
+     * 实测 data 就是数组；这里同时兜 {list/rows/orders} 对象包一层的写法。
+     * orderId 为空或 "0" 的记录直接丢掉 —— 那种行没法取消，列出来只会误导。
+     */
+    private fun parseRunningDryers(r: UJingApi.Result): List<DryerRunningOrder> {
+        val arr = r.arr
+            ?: r.obj?.optJSONArray("list")
+            ?: r.obj?.optJSONArray("rows")
+            ?: r.obj?.optJSONArray("orders")
+            ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val oid = o.optString("orderId").ifBlank { o.optString("id") }.trim()
+            if (oid.isBlank() || oid == "0") return@mapNotNull null
+            DryerRunningOrder(
+                orderId = oid,
+                statusText = o.optString("statusRemark").ifBlank { o.optString("status") },
+                // createAt 是 UTC，必须转本地时区（UJingTime 已经处理了三种格式）
+                timeText = UJingTime.format(
+                    o.optString("createAt").ifBlank {
+                        o.optString("createTime").ifBlank { o.optString("createdAt") }
+                    },
+                ),
+            )
+        }
+    }
+
+    /**
+     * 取消一笔残留的吹风订单。
+     *
+     * ★ 必须二次确认：这是已付费或已锁设备的订单，误点会毁掉用户正在用的服务。
+     *   确认对话框在 UI 层（UJingSections 的「未完成订单」），这里只负责发请求。
+     */
+    fun cancelDryerOrder(orderId: String, onDone: (Boolean, String) -> Unit) {
+        if (token.isBlank()) return
+        viewModelScope.launch {
+            val r = runCatching { withContext(Dispatchers.IO) { api.dryerCancelOrder(token, orderId) } }
+            r.onSuccess { res ->
+                // 1783 = 该用户下没有这笔有效订单；等同「已经不存在了」，按已取消处理
+                val ok = res.code == 0 || res.code == 1783
+                if (ok) {
+                    runningDryerOrders = runningDryerOrders.filterNot { it.orderId == orderId }
+                }
+                val text = when {
+                    !ok -> res.message.ifBlank { "取消失败（${res.code}）" }
+                    res.code == 1783 -> "这笔订单服务端已不存在（多半已到期），已从列表移除"
+                    else -> "已取消订单"
+                }
+                _state.update {
+                    it.copy(
+                        dryerRunning = runningDryerOrders,
+                        dryerLeftover = runningDryerOrders.size,
+                        message = text,
+                    )
+                }
+                onDone(ok, text)
+                // 取消完立刻刷一次设备状态：占用标记通常要等设备侧复位
+                refreshDryerStatuses()
+            }.onFailure { e ->
+                val text = e.message ?: "取消失败"
+                _state.update { it.copy(message = text) }
+                onDone(false, text)
+            }
+        }
+    }
+
     /** 读取某台吹风机的计费档位（快速 3min / 普通 5min / 超长 10min）。 */    fun loadDryerModels(unit: DryerUnit) {
         if (token.isBlank()) return
         viewModelScope.launch {
@@ -1548,7 +1699,25 @@ class UJingViewModel(
         // stuckBusy（服务端记占用但无订单）允许尝试下单：
         // 机柜侧状态未复位时它其实空闲，真占用会由服务端报 1213 拦下。
         if (!unit.idle && !unit.stuckBusy) {
-            _state.update { it.copy(message = "${unit.name}正在使用中") }; return
+            // ★ 原来直接弹「正在使用中」就 return。但 status 来自 /status、
+            //   orderId 来自 /info，两个快照不一致时会「自己的单挡住自己」。
+            //   这里至少把两种可能说清楚，并把人引导到「未完成订单」去取消，
+            //   而不是让他站在机器旁死等一个永远不会变的状态。
+            //   （本轮不做「续用已有订单重放 BLE 指令」：重放有可能重复扣费 /
+            //     重复启动，风险比收益大。）
+            val mine = unit.orderId.isNotBlank() &&
+                unit.orderId != "0" &&
+                unit.orderId == _state.value.dryerOrderId
+            _state.update {
+                it.copy(
+                    message = if (mine) {
+                        "${unit.name} 有未完成的订单，可在上方「未完成订单」里取消后再启动"
+                    } else {
+                        "${unit.name} 正在使用中（可能由他人占用）"
+                    },
+                )
+            }
+            return
         }
         val tag = model?.id ?: 0
         if (tag == 0) {

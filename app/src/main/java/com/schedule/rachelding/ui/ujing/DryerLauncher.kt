@@ -152,19 +152,33 @@ class DryerLauncher(
         }
 
         // ⑦ 先写 orderCommand（订单号），再写 washCommand（启动）
-        var okCount = 0
-        if (frames.first.isNotEmpty()) {
+        //
+        // ★ 原来这里是 okCount > 0 就算成功：只要两组帧里任一组 ACK 过，
+        //   就对外报「已启动」，会出现 orderCommand 空、只有 washCommand 过
+        //   也算成功的情况 —— 而服务端仍记着设备在跑（订单没绑定上），
+        //   用户切到官方 App 就撞「设备已占用」。
+        //   两组帧（orderCommand / washCommand）必须都 ACK 成功才算启动成功。
+        //   变量名带 frame：上面 `orderOk` 已经是「订单状态查询帧有没有 ACK」的意思，
+        //   两者含义不同，不能混用一个名字。
+        val orderFrameOk = if (frames.first.isNotEmpty()) {
             log("写入订单指令 ${frames.first.size} 帧…")
-            if (ble.sendFrames(frames.first, 6000)) okCount++
+            ble.sendFrames(frames.first, 6000)
+        } else {
+            log("服务端未下发订单指令帧")
+            false
         }
-        if (frames.second.isNotEmpty()) {
+        val washFrameOk = if (frames.second.isNotEmpty()) {
             log("写入启动指令 ${frames.second.size} 帧…")
-            if (ble.sendFrames(frames.second, 6000)) okCount++
+            ble.sendFrames(frames.second, 6000)
+        } else {
+            log("服务端未下发启动指令帧")
+            false
         }
 
-        if (okCount == 0) {
+        if (!orderFrameOk || !washFrameOk) {
             ble.close()
-            return false to "指令已发送但设备无响应"
+            return false to "指令下发不完整（order=$orderFrameOk wash=$washFrameOk），" +
+                "设备可能没有启动；可在吹风页「未完成订单」里取消后重试"
         }
 
         // ⑧ 保持连接，等机器启动

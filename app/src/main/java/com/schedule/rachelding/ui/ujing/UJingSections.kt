@@ -10,6 +10,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
@@ -47,6 +48,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -518,6 +521,161 @@ internal fun androidx.compose.foundation.layout.ColumnScope.UJingDryerSection(
         return
     }
 
+    // ★ 吹风设备状态只靠 5 个瞬时点刷新（切 tab / 扫码 / 建单失败 / 启动结束 / 手动按钮），
+    //   没有任何轮询 → 人站在机器旁，别人用完走了，界面上那台还是「使用中」。
+    //   这里做前台轮询：可见时每 15 秒拉一次，离开页面立即取消（DisposableEffect）。
+    //   15 秒的依据：设备状态变化以分钟计，15 秒足够及时又不至于给服务端添压力。
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    // ★ 只在 App 处于前台（RESUMED）时轮询：退到后台还每 15 秒发一个请求纯属浪费电和流量。
+    var foreground by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> foreground = true
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> foreground = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        foreground = lifecycleOwner.lifecycle.currentState
+            .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(foreground) {
+        val job = if (foreground) {
+            scope.launch {
+                while (true) {
+                    delay(15_000)
+                    model.refreshDryerStatuses()
+                }
+            }
+        } else null
+        onDispose { job?.cancel() }
+    }
+
+    // ── 残留订单提示：服务端记着未完成订单时，顶部先给一条能点的提示 ──
+    var showLeftover by remember { mutableStateOf(false) }
+    var cancelTarget by remember { mutableStateOf<DryerRunningOrder?>(null) }
+
+    if (s.dryerLeftover > 0) {
+        Spacer(Modifier.height(CdsSpace.sm))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(CdsRadius.xl))
+                .background(CdsRole.dangerSoft)
+                .padding(CdsSpace.md),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "你有 ${s.dryerLeftover} 个未完成的吹风订单，可能占着设备",
+                fontSize = CdsType.caption,
+                lineHeight = 16.sp,
+                color = InkMid,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(CdsSpace.xs))
+            Text(
+                "查看并取消",
+                fontSize = CdsType.caption,
+                fontWeight = FontWeight.Medium,
+                color = UJingInk,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(CdsRadius.panel))
+                    .clickable { showLeftover = true }
+                    .padding(horizontal = CdsSpace.xs, vertical = CdsSpace.hairline),
+            )
+        }
+    }
+
+    if (showLeftover) {
+        com.schedule.rachelding.ui.common.AppAlertDialog(
+            onDismissRequest = { showLeftover = false },
+            title = { Text("未完成的吹风订单", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(
+                    Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    if (s.dryerRunning.isEmpty()) {
+                        Text(
+                            "服务端记着 ${s.dryerLeftover} 笔未完成订单，但没有返回明细",
+                            fontSize = CdsType.caption,
+                        )
+                    } else {
+                        s.dryerRunning.forEach { o ->
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(CdsRadius.panel))
+                                    .clickable {
+                                        showLeftover = false
+                                        cancelTarget = o
+                                    }
+                                    .padding(horizontal = CdsSpace.sm, vertical = CdsSpace.sm),
+                            ) {
+                                Text("订单 ${o.orderId}", fontSize = CdsType.body, color = InkDark)
+                                Text(
+                                    listOfNotNull(
+                                        o.timeText.ifBlank { null },
+                                        o.statusText.ifBlank { null },
+                                    ).joinToString(" · ").ifBlank { "时间未知" },
+                                    fontSize = CdsType.caption,
+                                    color = InkGray,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(CdsSpace.xs))
+                        Text(
+                            "点其中一笔可以取消它。取消立即生效，机器若正在用会马上停。",
+                            fontSize = CdsType.caption,
+                            color = InkGray,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLeftover = false }) { Text("关闭") }
+            },
+        )
+    }
+
+    cancelTarget?.let { target ->
+        com.schedule.rachelding.ui.common.AppAlertDialog(
+            onDismissRequest = { cancelTarget = null },
+            title = { Text("确认取消这笔订单？", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column {
+                    Text("订单号 ${target.orderId}", fontSize = CdsType.body, color = InkDark)
+                    if (target.timeText.isNotBlank()) {
+                        Text("下单时间 ${target.timeText}", fontSize = CdsType.caption, color = InkGray)
+                    }
+                    Spacer(Modifier.height(CdsSpace.xs))
+                    Text(
+                        "取消后这笔订单立即终止：如果它正占着某台吹风机，那台会马上停下。" +
+                            "确认无误再点「确认取消」。",
+                        fontSize = CdsType.caption,
+                        color = InkGray,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    // ★ 取消请求只从这里发出：必须先在列表里选中订单、再经过这层确认。
+                    //   没有确认对话框不发请求 —— 误点会毁掉用户正在用的服务。
+                    val id = target.orderId
+                    cancelTarget = null
+                    model.cancelDryerOrder(id) { _, _ -> }
+                }) { Text("确认取消") }
+            },
+            dismissButton = {
+                TextButton(onClick = { cancelTarget = null }) { Text("再想想") }
+            },
+        )
+    }
+
     UJingCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(CdsIcons.Air, null, tint = UJingInk, modifier = Modifier.size(18.dp))
@@ -565,6 +723,10 @@ internal fun androidx.compose.foundation.layout.ColumnScope.UJingDryerSection(
                             // 没绑机柜时，这块就是绑定入口；绑好之后才是「选设备启动」
                             if (placeholder) model.requestScan(UJingTab.Dryer)
                             else if (unit.idle || unit.stuckBusy) model.loadDryerModels(unit)
+                            // ★ status ∉ {1,3,-1} 的卡片文案是「不可用」，以前压根点不动，
+                            //   用户只能干看着；现在点它 = 强制刷新这台的状态（只打 /status）。
+                            //   刷出 1 就能继续点选档，刷出 3 至少知道是被占了。
+                            else model.refreshDryerStatuses()
                         }
                         .padding(vertical = CdsSpace.lg),
                     horizontalAlignment = Alignment.CenterHorizontally,
