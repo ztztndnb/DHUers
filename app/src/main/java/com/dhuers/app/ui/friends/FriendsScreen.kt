@@ -1,6 +1,5 @@
 package com.dhuers.app.ui.friends
 
-import androidx.compose.animation.AnimatedContent
 import com.dhuers.app.ui.theme.cds.cdsTopHighlight
 import com.dhuers.app.ui.theme.cds.CdsIcons
 import com.dhuers.app.ui.theme.cds.CdsPalette
@@ -9,11 +8,6 @@ import com.dhuers.app.ui.theme.cds.CdsRadius
 import com.dhuers.app.ui.theme.cds.CdsType
 import com.dhuers.app.ui.theme.cds.CdsSpace
 import com.dhuers.app.ui.theme.cds.CdsLayout
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -21,7 +15,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -51,7 +48,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,7 +57,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -575,7 +570,14 @@ private fun FriendDetail(
     val ctx = LocalContext.current
     var freeTimeOpen by remember(friend.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    var week by remember(friend.id) { mutableIntStateOf(initWeek.coerceAtLeast(1)) }
+    val pageCount = termWeeks.coerceAtLeast(1)
+    val initialPage = (initWeek - 1).coerceIn(0, pageCount - 1)
+    val pagerState = rememberPagerState(initialPage = initialPage) { pageCount }
+    LaunchedEffect(friend.id) {
+        val target = (initWeek - 1).coerceIn(0, pageCount - 1)
+        if (pagerState.currentPage != target) pagerState.scrollToPage(target)
+    }
+    val week = pagerState.currentPage + 1
     // 她的作息优先，没抓到就回落到我自己的
     val herPt = if (friend.periodTimes.isNotEmpty()) friend.periodTimes else periodTimes
     var busy by remember { mutableStateOf(false) }
@@ -605,8 +607,12 @@ private fun FriendDetail(
             Spacer(Modifier.weight(1f))
             WeekStepper(
                 week = week,
-                max = termWeeks.coerceAtLeast(1),
-                onChange = { week = it },
+                max = pageCount,
+                onChange = { target ->
+                    scope.launch {
+                        pagerState.animateScrollToPage((target - 1).coerceIn(0, pageCount - 1))
+                    }
+                },
                 onOpenFreeTime = { freeTimeOpen = true },
             )
             Box(
@@ -682,60 +688,28 @@ private fun FriendDetail(
             )
         }
 
-        // 切周与课程页同一套：左右拖动 + AnimatedContent 水平滑动
-        AnimatedContent(
-            targetState = week,
-            transitionSpec = {
-                val dir = if (targetState > initialState) 1 else -1
-                val move = tween<androidx.compose.ui.unit.IntOffset>(
-                    300,
-                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
-                )
-                (slideInHorizontally(move) { it * dir } + fadeIn(tween(CdsMotion.durBase))) togetherWith
-                    (slideOutHorizontally(move) { -it * dir } + fadeOut(tween(CdsMotion.durBase)))
-            },
-            label = "friendWeekSlide",
+        // 切周与主课表同一套：HorizontalPager 实时跟手水平滑动
+        val flingBehavior = PagerDefaults.flingBehavior(
+            state = pagerState,
+            pagerSnapDistance = PagerSnapDistance.atMost(1),
+            snapPositionalThreshold = 0.25f,
+        )
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 1,
+            flingBehavior = flingBehavior,
+            key = { it },
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .pointerInput(termWeeks) {
-                    var acc = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { acc = 0f },
-                        onDragEnd = {
-                            if (acc < -90f) {
-                                week = (week + 1).coerceAtMost(termWeeks)
-                            } else if (acc > 90f) {
-                                week = (week - 1).coerceAtLeast(1)
-                            }
-                        },
-                    ) { change, dragAmount ->
-                        acc += dragAmount
-                        change.consume()
-                    }
-                },
-        ) { w ->
+                .fillMaxWidth(),
+        ) { page ->
+            val w = page + 1
             // 每一帧按它自己的 w 取数据：否则滑动过程中旧页会用新一周的课重画
             val weekCourses = remember(friend.courses, w) {
                 friend.courses.filter { it.coversWeek(w) }
             }
             val headerStart = remember(weekStart, w, initWeek) {
                 weekStart.plusWeeks((w - initWeek).toLong())
-            }
-            // 共同空闲是浮层，和「这周有没有课」无关，
-            // 所以放在 when 外面：她这周没课也照样能看共同空档
-            if (freeTimeOpen) {
-                FreeTimeDialog(
-                    week = week,
-                    meName = myName,
-                    meCourses = myCourses,
-                    friends = listOf(friend),
-                    presetFriendIds = setOf(friend.id),
-                    termWeeks = termWeeks,
-                    myAdjustments = myAdjustments,
-                    myHidden = myHidden,
-                    onDismiss = { freeTimeOpen = false },
-                )
             }
             when {
                 !friend.hasSchedule() -> Box(
@@ -767,6 +741,21 @@ private fun FriendDetail(
                     Spacer(Modifier.height(CdsSpace.xl))
                 }
             }
+        }
+
+        // 共同空闲是浮层，放在 HorizontalPager 外面避免预加载页重复弹窗
+        if (freeTimeOpen) {
+            FreeTimeDialog(
+                week = week,
+                meName = myName,
+                meCourses = myCourses,
+                friends = listOf(friend),
+                presetFriendIds = setOf(friend.id),
+                termWeeks = termWeeks,
+                myAdjustments = myAdjustments,
+                myHidden = myHidden,
+                onDismiss = { freeTimeOpen = false },
+            )
         }
 
     }

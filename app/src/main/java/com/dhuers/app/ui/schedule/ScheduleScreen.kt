@@ -6,22 +6,17 @@ import com.dhuers.app.ui.theme.cds.CdsRadius
 import com.dhuers.app.ui.theme.cds.CdsType
 import com.dhuers.app.ui.theme.cds.CdsSpace
 import com.dhuers.app.ui.theme.cds.CdsLayout
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,15 +71,16 @@ import com.dhuers.app.ui.theme.cds.CdsRole
 import com.dhuers.app.ui.theme.cds.CdsBrand
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.dhuers.app.ui.homework.HomeworkActivity
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -137,6 +133,8 @@ import kotlin.math.roundToInt
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlin.math.abs
 import com.dhuers.app.ui.common.SyncSystemBarIcons
 
 private val DAY_NAMES = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
@@ -248,11 +246,38 @@ fun ScheduleScreen(
     }
 
     val settings = state.settings
+    val periodTimes = remember(settings.baseUrl, settings.periodTimesJson) { settings.periodTimes() }
     val term = state.term ?: TermCalculator.autoTerm()
     val termStart = viewModel.termStartOf(settings, term)
     // 教务课表 + 用户手动添加课程（本地）合并展示
     // 统一走 CourseMerge.kt，日程页 / 小组件 / 上课提醒共用同一套拼接规则
-    val courses = mergedCourses(state.schedule, settings)
+    val courses = remember(state.schedule, settings) { mergedCourses(state.schedule, settings) }
+
+    // 课表翻周使用 HorizontalPager 实时跟手；与 ViewModel.week 双向同步
+    val pageCount = settings.termWeeks.coerceAtLeast(1)
+    val targetPage = (state.week - 1).coerceIn(0, pageCount - 1)
+    val pagerState = rememberPagerState(initialPage = targetPage) { pageCount }
+    val latestStateWeek by rememberUpdatedState(state.week)
+    val displayWeek = pagerState.currentPage + 1
+    LaunchedEffect(targetPage) {
+        if (pagerState.currentPage != targetPage) {
+            if (abs(pagerState.currentPage - targetPage) <= 3) {
+                pagerState.animateScrollToPage(targetPage)
+            } else {
+                pagerState.scrollToPage(targetPage)
+            }
+        }
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { page ->
+                val week = page + 1
+                if (week != latestStateWeek) {
+                    viewModel.selectWeek(week)
+                }
+            }
+    }
 
     /**
      * 只留下「能在当前课表里找到同名课」的调课通知。
@@ -350,7 +375,7 @@ fun ScheduleScreen(
             now = nowClock,
             termStart = termStart,
             termWeeks = settings.termWeeks,
-            pts = settings.periodTimes(),
+            pts = periodTimes,
             adjustments = state.courseAdjustments,
         )
     }
@@ -376,38 +401,59 @@ fun ScheduleScreen(
         if (arrange == null) {
         Spacer(Modifier.height(CdsSpace.hairline))
 
-        // ---- 头部：大 emoji（完全由天气决定）+ 问候 / 天气详情 ----
+        // ---- 头部：问候图标与问候语同行对齐，有天气时再展示下方天气行 ----
+        val headerTextStyle = remember {
+            TextStyle(
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = LineHeightStyle(
+                    alignment = LineHeightStyle.Alignment.Center,
+                    trim = LineHeightStyle.Trim.Both,
+                ),
+            )
+        }
+        val weatherLine = weather?.let { w ->
+            if (w.placeName.isNotBlank()) "${w.line} / ${w.placeName}" else w.line
+        }.orEmpty()
         Row(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = CdsSpace.lg),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                greetEmoji,
-                fontSize = 32.sp,
-                // ColorOS 等把 emoji 渲染成方形单色字形：强制用系统彩色 emoji 字体
-                fontFamily = FontFamily(android.graphics.Typeface.create("sans-serif-emoji", android.graphics.Typeface.NORMAL)),
-            )
-            Spacer(Modifier.width(CdsSpace.sm))
             Column(Modifier.weight(1f)) {
-                Text(
-                    greetingText,
-                    fontSize = CdsType.display,
-                    fontWeight = FontWeight.Bold,
-                    color = InkDark,
-                )
-                Spacer(Modifier.height(CdsSpace.hairline))
-                Text(
-                    weather?.let { w ->
-                        if (w.placeName.isNotBlank()) "${w.line} · ${w.placeName}" else w.line
-                    } ?: "",
-                    fontSize = CdsType.bodySm,
-                    color = InkGray,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        greetEmoji,
+                        fontSize = 24.sp,
+                        lineHeight = 26.sp,
+                        style = headerTextStyle,
+                        // ColorOS 等把 emoji 渲染成方形单色字形：强制用系统彩色 emoji 字体
+                        fontFamily = FontFamily(android.graphics.Typeface.create("sans-serif-emoji", android.graphics.Typeface.NORMAL)),
+                    )
+                    Spacer(Modifier.width(CdsSpace.sm))
+                    Text(
+                        greetingText,
+                        fontSize = CdsType.display,
+                        lineHeight = 26.sp,
+                        style = headerTextStyle,
+                        fontWeight = FontWeight.Bold,
+                        color = InkDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (weatherLine.isNotEmpty()) {
+                    Spacer(Modifier.height(CdsSpace.xs))
+                    Text(
+                        weatherLine,
+                        fontSize = CdsType.bodySm,
+                        color = InkGray,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
+            Spacer(Modifier.width(CdsSpace.sm))
             GlassCircleButton(CdsIcons.Add, "添加", scheduleBackdrop) { showPlusSheet = true }
         }
 
@@ -446,7 +492,7 @@ fun ScheduleScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "第 ${state.week} 周",
+                "第 $displayWeek 周",
                 fontSize = CdsType.body,
                 fontWeight = FontWeight.SemiBold,
                 color = InkDark,
@@ -461,7 +507,7 @@ fun ScheduleScreen(
                 Spacer(Modifier.weight(1f))
                 WzzyChangeChip(
                     count = visibleChanges.count {
-                        it.week >= state.week && it.key !in changeReadIds
+                        it.week >= displayWeek && it.key !in changeReadIds
                     },
                     loading = !changesLoaded,
                     onClick = { showLessonChanges = true },
@@ -478,7 +524,7 @@ fun ScheduleScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "第 ${state.week} 周",
+                    "第 $displayWeek 周",
                     fontSize = CdsType.body,
                     fontWeight = FontWeight.SemiBold,
                     color = InkDark,
@@ -494,7 +540,7 @@ fun ScheduleScreen(
             }
         }
 
-        // ---- 课表卡片：铺满左右与底部，仅顶部大圆角；左右拖拽切换周次 ----
+        // ---- 课表卡片：铺满左右与底部，仅顶部大圆角；HorizontalPager 实时跟手切换周次 ----
         Box(Modifier.weight(1f)) {
             Column(
                 Modifier
@@ -503,15 +549,12 @@ fun ScheduleScreen(
                     .background(GlassSurfaceColor, CardTopShape)
                     .border(1.dp, GlassEdge, CardTopShape)
                     .clip(CardTopShape) // 子元素背景（表头/网格）不越过顶部圆角
-                    // 排课时不能再左右拖周次：横向手势要让给"拖着色块换天"
-                    .then(
-                        if (arrange == null) Modifier.pointerDragWeekSwitch { delta -> viewModel.changeWeek(delta) }
-                        else Modifier
-                    )
             ) {
-                WeekAnimatedGrid(
+                WeekPagerGrid(
+                    pagerState = pagerState,
                     state = state,
                     courses = courses,
+                    periodTimes = periodTimes,
                     paletteMap = paletteMap,
                     termStart = termStart,
                     today = today,
@@ -537,7 +580,7 @@ fun ScheduleScreen(
         arrange?.let { a ->
             ArrangePanel(
                 state = a,
-                periodTimes = settings.periodTimes(),
+                periodTimes = periodTimes,
                 onCancel = { arrange = null },
                 onSave = {
                     a.build().forEach { viewModel.addCustomCourse(it) }
@@ -599,8 +642,8 @@ fun ScheduleScreen(
                     courses = courses,
                     termWeeks = settings.termWeeks,
                     termStart = termStart,
-                    visibleWeek = state.week,
-                    maxPeriod = maxOf(12, settings.periodTimes().size),
+                    visibleWeek = displayWeek,
+                    maxPeriod = maxOf(12, periodTimes.size),
                 )
                 pendingChange = null
             },
@@ -611,7 +654,7 @@ fun ScheduleScreen(
     if (showLessonChanges) {
         WzzyChangeSheet(
             changes = visibleChanges,
-            currentWeek = state.week,
+            currentWeek = displayWeek,
             readIds = changeReadIds,
             onRead = { key -> if (wzzy != null) changeReadIds = wzzy.markChangeRead(key) },
             onDismiss = { showLessonChanges = false },
@@ -662,8 +705,8 @@ fun ScheduleScreen(
                         courses = courses,
                         termWeeks = settings.termWeeks,
                         termStart = termStart,
-                        visibleWeek = state.week,
-                        maxPeriod = maxOf(12, settings.periodTimes().size),
+                        visibleWeek = displayWeek,
+                        maxPeriod = maxOf(12, periodTimes.size),
                     )
                 }
                 PlusAction(CdsIcons.Search, "搜索课程") { showPlusSheet = false; showSearch = true }
@@ -736,7 +779,7 @@ fun ScheduleScreen(
                 ) {
                     for (w in 1..settings.termWeeks) {
                         FilterChip(
-                            selected = w == state.week,
+                            selected = w == displayWeek,
                             onClick = {
                                 viewModel.selectWeek(w)
                                 showWeekSheet = false
@@ -762,7 +805,7 @@ fun ScheduleScreen(
         SearchSheet(
             courses = courses,
             paletteMap = paletteMap,
-            periodTimes = settings.periodTimes(),
+            periodTimes = periodTimes,
             onDismiss = { showSearch = false },
             onPick = {
                 showSearch = false
@@ -818,7 +861,7 @@ fun ScheduleScreen(
         if (!noteEditorOpen && noteView == null) {
             CourseDetailSheet(
                 course = course,
-                periodTimes = settings.periodTimes(),
+                periodTimes = periodTimes,
                 notes = courseNotes,
                 onDismiss = { detailCourse = null },
                 onAddNote = {
@@ -924,9 +967,11 @@ fun ScheduleScreen(
 // ---------------------------------------------------------------- 周视图网格
 
 @Composable
-private fun WeekAnimatedGrid(
+private fun WeekPagerGrid(
+    pagerState: PagerState,
     state: com.dhuers.app.ui.MainUiState,
     courses: List<CourseBlock>,
+    periodTimes: List<PeriodTime>,
     paletteMap: Map<String, CoursePalette>,
     termStart: LocalDate,
     today: LocalDate,
@@ -935,66 +980,80 @@ private fun WeekAnimatedGrid(
     onCourseLongClick: (CourseBlock) -> Unit = {},
 ) {
     val settings = state.settings
-    AnimatedContent(
-        targetState = state.week,
-        transitionSpec = {
-            val dir = if (targetState > initialState) 1 else -1
-            val move = tween<IntOffset>(300, easing = FastOutSlowInEasing)
-            (slideInHorizontally(move) { it * dir } + fadeIn(tween(com.dhuers.app.ui.theme.cds.CdsMotion.durBase))) togetherWith
-                (slideOutHorizontally(move) { -it * dir } + fadeOut(tween(com.dhuers.app.ui.theme.cds.CdsMotion.durBase)))
-        },
-        label = "weekSlide",
-    ) { week ->
-        val ws = TermCalculator.weekStart(termStart, week)
+    val hiddenSet = remember(settings.hiddenCourses) { settings.hiddenCourses.toSet() }
+    val hiddenHolidays = remember(settings.holidayHidden) { settings.holidayHidden.toSet() }
+    // 一次甩动最多翻 1 周，拖过 25% 即可自然翻页，手感更跟手
+    val flingBehavior = PagerDefaults.flingBehavior(
+        state = pagerState,
+        pagerSnapDistance = PagerSnapDistance.atMost(1),
+        snapPositionalThreshold = 0.25f,
+    )
+    HorizontalPager(
+        state = pagerState,
+        // 排课时锁定翻周：横向手势要让给「拖着色块换天」
+        userScrollEnabled = draft == null,
+        // 预加载左右各 1 周，起滑首帧无需临时组合网格
+        beyondViewportPageCount = 1,
+        flingBehavior = flingBehavior,
+        key = { it },
+        modifier = Modifier.fillMaxSize(),
+    ) { page ->
+        val week = page + 1
+        val isCurrentPage = page == pagerState.currentPage
+        val ws = remember(termStart, week) { TermCalculator.weekStart(termStart, week) }
         // 这一周要画的全部格子：正常课 + 被停课/被调走的占位。
         //
         // ★ 占位必须留在列表里。停课之后如果直接把这门课从 wc 里去掉，
         //   那一格就是空白 —— 用户分不清是自己停的、还是数据丢了，
         //   而且课上没有卡片就点不开弹窗，想撤销也没入口。
-        val wcBase = courses.filter { it.coversWeek(week) && it.stableKey !in settings.hiddenCourses }
-        val weekAdjustments = state.courseAdjustments.filter { it.week == week }
-        val suspendedKeys = weekAdjustments.filter { it.isSuspend }.map { it.courseKey }.toSet()
-        val movedMap = weekAdjustments.filter { it.isMove }
-            .associateBy { it.courseKey }
+        val (wc, placeholderNotes) = remember(week, courses, hiddenSet, state.courseAdjustments) {
+            val wcBase = courses.filter { it.coversWeek(week) && it.stableKey !in hiddenSet }
+            val weekAdjustments = state.courseAdjustments.filter { it.week == week }
+            val suspendedKeys = weekAdjustments.filter { it.isSuspend }.map { it.courseKey }.toSet()
+            val movedMap = weekAdjustments.filter { it.isMove }
+                .associateBy { it.courseKey }
 
-        // 调课的目标位置也要画进网格：它是"这一周额外多出来的那一格"。
-        // weeks 收窄成只有这一周，所以不会跑到别的周去。
-        val movedIn = weekAdjustments.filter { it.isMove && it.targetDayOfWeek in 1..7 }
-            .mapNotNull { m ->
-                val origin = wcBase.firstOrNull { it.stableKey == m.courseKey }
-                    ?: return@mapNotNull null
-                origin.copy(
-                    dayOfWeek = m.targetDayOfWeek,
-                    startPeriod = m.targetStartPeriod,
-                    endPeriod = m.targetEndPeriod,
-                    place = m.targetPlace.ifBlank { origin.place },
-                    weeks = listOf(week),
-                    weeksText = "第${week}周",
-                )
-            }
-        val wc = wcBase + movedIn
+            // 调课的目标位置也要画进网格：它是"这一周额外多出来的那一格"。
+            // weeks 收窄成只有这一周，所以不会跑到别的周去。
+            val movedIn = weekAdjustments.filter { it.isMove && it.targetDayOfWeek in 1..7 }
+                .mapNotNull { m ->
+                    val origin = wcBase.firstOrNull { it.stableKey == m.courseKey }
+                        ?: return@mapNotNull null
+                    origin.copy(
+                        dayOfWeek = m.targetDayOfWeek,
+                        startPeriod = m.targetStartPeriod,
+                        endPeriod = m.targetEndPeriod,
+                        place = m.targetPlace.ifBlank { origin.place },
+                        weeks = listOf(week),
+                        weeksText = "第${week}周",
+                    )
+                }
 
-        // stableKey → 占位文案（只标原位置，不标调过去的新格子）
-        val placeholderNotes = buildMap {
-            wcBase.forEach { c ->
-                if (c.stableKey in suspendedKeys) {
-                    put(c.stableKey, "已停课")
-                } else {
-                    movedMap[c.stableKey]?.let { m ->
-                        val day = listOf("周一","周二","周三","周四","周五","周六","周日")
-                            .getOrElse(m.targetDayOfWeek - 1) { "?" }
-                        put(c.stableKey, "已调至$day 第${m.targetStartPeriod}-${m.targetEndPeriod}节")
+            // stableKey → 占位文案（只标原位置，不标调过去的新格子）
+            val notes = buildMap {
+                wcBase.forEach { c ->
+                    if (c.stableKey in suspendedKeys) {
+                        put(c.stableKey, "已停课")
+                    } else {
+                        movedMap[c.stableKey]?.let { m ->
+                            val day = listOf("周一","周二","周三","周四","周五","周六","周日")
+                                .getOrElse(m.targetDayOfWeek - 1) { "?" }
+                            put(c.stableKey, "已调至$day 第${m.targetStartPeriod}-${m.targetEndPeriod}节")
+                        }
                     }
                 }
             }
+            (wcBase + movedIn) to notes
         }
-        val we = ws.plusDays(6)
+        val we = remember(ws) { ws.plusDays(6) }
         val dow = today.takeIf { !it.isBefore(ws) && !it.isAfter(we) }
         val listScroll = rememberScrollState()
-        SyncBarScrim(listScroll)
+        SyncBarScrim(listScroll, active = isCurrentPage)
+        // 排课草稿只挂在当前周，避免误画到预加载的相邻周里
+        val pageDraft = if (isCurrentPage) draft else null
         // 排课时把草稿时段滚进视野：点「加时段」会挑一段最近的空闲时间（常在 9-11 节），
         // 它可能落在屏幕外，不滚过去用户会以为按钮点了没反应
-        val draftTop = draft?.slots?.getOrNull(draft.activeIndex)?.start
+        val draftTop = pageDraft?.slots?.getOrNull(pageDraft.activeIndex)?.start
         val density = androidx.compose.ui.platform.LocalDensity.current
         LaunchedEffect(draftTop) {
             if (draftTop == null) return@LaunchedEffect
@@ -1013,13 +1072,13 @@ private fun WeekAnimatedGrid(
                 placeholderNotes = placeholderNotes,
                 weekStart = ws,
                 today = dow,
-                periodTimes = settings.periodTimes(),
+                periodTimes = periodTimes,
                 paletteMap = paletteMap,
                 showWeekend = settings.showWeekend,
                 holidayMark = settings.holidayMark,
                 holidayRestMark = settings.holidayRestMark,
-                hiddenHolidays = settings.holidayHidden.toSet(),
-                draft = draft,
+                hiddenHolidays = hiddenHolidays,
+                draft = pageDraft,
                 onCourseClick = onCourseClick,
                 onCourseLongClick = onCourseLongClick,
             )
@@ -1080,10 +1139,14 @@ private fun PlusAction(
     }
 }
 
-/** 课表滚动 → 底栏遮罩联动（滚动时加深，静止回透） */
+/** 课表滚动 → 底栏遮罩联动（仅当前页生效，避免预加载邻页互相重置） */
 @Composable
-private fun SyncBarScrim(scrollState: androidx.compose.foundation.ScrollState) {
-    LaunchedEffect(scrollState) {
+private fun SyncBarScrim(
+    scrollState: androidx.compose.foundation.ScrollState,
+    active: Boolean,
+) {
+    LaunchedEffect(scrollState, active) {
+        if (!active) return@LaunchedEffect
         snapshotFlow { scrollState.isScrollInProgress }
             .collectLatest { scrolling ->
                 animate(
@@ -1094,21 +1157,6 @@ private fun SyncBarScrim(scrollState: androidx.compose.foundation.ScrollState) {
             }
     }
 }
-
-/** 左右拖拽切换上一周/下一周 */
-private fun Modifier.pointerDragWeekSwitch(onSwitch: (Int) -> Unit): Modifier =
-    pointerInput(Unit) {
-        var acc = 0f
-        detectHorizontalDragGestures(
-            onDragStart = { acc = 0f },
-            onDragEnd = {
-                if (acc < -90f) onSwitch(1) else if (acc > 90f) onSwitch(-1)
-            },
-        ) { change, dragAmount ->
-            acc += dragAmount
-            change.consume()
-        }
-    }
 
 // ---------------------------------------------------------------- 课程详情
 
