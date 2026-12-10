@@ -202,7 +202,7 @@ data class DhuScoreStats(
     val hasAny: Boolean get() = count > 0 || unknownCount > 0
 }
 
-private val DHU_PASS_LABELS = setOf("优秀", "良好", "中等", "及格", "合格", "通过")
+private val DHU_PASS_LABELS = setOf("优秀", "良好", "中等", "优", "良", "中", "及格", "合格", "通过")
 
 fun dhuScoreStatsOf(items: List<UrpRepository.ScoreItem>): DhuScoreStats {
     if (items.isEmpty()) return DhuScoreStats()

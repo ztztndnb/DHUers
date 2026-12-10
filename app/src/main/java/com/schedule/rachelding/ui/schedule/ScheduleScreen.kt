@@ -594,7 +594,14 @@ fun ScheduleScreen(
                 pendingChange = change
                 showNoticeCenter = false
                 // 直接进画布排课：调课通知的新时间会作为幽灵块涂在课表上
-                arrange = buildArrangeState(change, courses, settings.termWeeks, termStart, state.week)
+                arrange = buildArrangeState(
+                    change = change,
+                    courses = courses,
+                    termWeeks = settings.termWeeks,
+                    termStart = termStart,
+                    visibleWeek = state.week,
+                    maxPeriod = maxOf(12, settings.periodTimes().size),
+                )
                 pendingChange = null
             },
         )
@@ -650,7 +657,14 @@ fun ScheduleScreen(
                 Spacer(Modifier.height(CdsSpace.sm))
                 PlusAction(CdsIcons.Checkroom, "添加课程") {
                     showPlusSheet = false
-                    arrange = buildArrangeState(null, courses, settings.termWeeks, termStart, state.week)
+                    arrange = buildArrangeState(
+                        change = null,
+                        courses = courses,
+                        termWeeks = settings.termWeeks,
+                        termStart = termStart,
+                        visibleWeek = state.week,
+                        maxPeriod = maxOf(12, settings.periodTimes().size),
+                    )
                 }
                 PlusAction(CdsIcons.Search, "搜索课程") { showPlusSheet = false; showSearch = true }
                 PlusAction(CdsIcons.CalendarMonth, "切换学期 / 周次") { showPlusSheet = false; showWeekSheet = true }
@@ -1448,6 +1462,7 @@ private fun buildArrangeState(
     termStart: LocalDate,
     /** 进入排课那一刻课表正在显示第几周，供「本周」快捷使用 */
     visibleWeek: Int,
+    maxPeriod: Int = 13,
 ): ArrangeState {
     val known = change != null && change.applicable
     val day = if (known) change?.toDate?.dayOfWeek?.value else null
@@ -1458,7 +1473,7 @@ private fun buildArrangeState(
     } else {
         // 没有指定时间：从今天这一列往下找一段两节的空位
         val todayDay = TermCalculator.today().dayOfWeek.value
-        firstFreeSlot(courses, todayDay)
+        firstFreeSlot(courses, todayDay, maxPeriod)
     }
     // 预填周次：任何时候都要给出「当前周」，不能因为不是调课通知就传 null。
     // 旧写法只在 known（来自调课通知）时才算周次，从「+ 添加课程」进来时
@@ -1482,10 +1497,20 @@ private fun buildArrangeState(
 }
 
 /** 从指定那天开始，找第一段没被占用的两节课 */
-private fun firstFreeSlot(courses: List<CourseBlock>, preferredDay: Int): ArrangeSlot {
+private fun firstFreeSlot(
+    courses: List<CourseBlock>,
+    preferredDay: Int,
+    maxPeriod: Int = 13,
+): ArrangeSlot {
+    val limit = maxPeriod.coerceAtLeast(2)
+    val starts = buildList {
+        for (s in 1..(limit - 1) step 2) add(s)
+        // 上限为奇数（例如东华 13 节）时，补查末尾两节（12-13 节）
+        if (limit % 2 == 1) add(limit - 1)
+    }
     val days = listOf(preferredDay, 1, 3, 5, 2, 4, 6, 7).map { ((it - 1) % 7) + 1 }.distinct()
     for (d in days) {
-        for (s in 1..11 step 2) {
+        for (s in starts) {
             val e = s + 1
             val clash = courses.any { c ->
                 c.dayOfWeek == d && !(e < c.startPeriod || s > c.endPeriod)

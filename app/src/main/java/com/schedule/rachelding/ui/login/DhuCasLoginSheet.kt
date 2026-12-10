@@ -59,17 +59,51 @@ import kotlinx.coroutines.launch
 
 private const val DHU_ENTRY_URL = "$DHU_BASE_URL/studenthome.jsp"
 private const val DHU_COOKIE_ORIGIN = "https://jwgl.dhu.edu.cn"
+private const val EXPIRE_COOKIE_ATTR = "Expires=Thu, 01 Jan 1970 00:00:00 GMT"
+
+private val DHU_COOKIE_DOMAINS = listOf(
+    "https://jwgl.dhu.edu.cn",
+    "https://auth.dhu.edu.cn",
+    "https://cas.dhu.edu.cn",
+    "https://dhu.edu.cn",
+)
 
 /**
- * 清理东华教务与统一身份认证对应的 WebView Cookie。
+ * 仅清理东华教务与统一身份认证域名下的 WebView Cookie，不波及快递等其它 WebView 业务。
  *
- * 退出登录或切换账号时必须同步清掉 WebView 容器的持久化 Cookie，
- * 避免再次打开认证页时自动复用到上一个账号的会话。
+ * 退出登录或切换账号时按域名逐条使东华会话 Cookie 过期，
+ * 避免再次打开认证页时自动复用上一个账号，同时保留应用内其它第三方域登录态。
  */
 fun clearDhuWebViewCookies() {
     try {
         val cm = CookieManager.getInstance()
-        cm.removeAllCookies(null)
+        for (origin in DHU_COOKIE_DOMAINS) {
+            val extraPaths = when (origin) {
+                DHU_COOKIE_ORIGIN -> listOf("/dhu", "/dhu/")
+                "https://auth.dhu.edu.cn" -> listOf("/authserver", "/authserver/")
+                "https://cas.dhu.edu.cn" -> listOf("/cas", "/cas/")
+                else -> emptyList()
+            }
+            val names = linkedSetOf<String>()
+            val readUrls = buildList {
+                add(origin)
+                extraPaths.forEach { add("$origin$it") }
+            }
+            for (url in readUrls) {
+                val raw = cm.getCookie(url).orEmpty()
+                for (pair in raw.split(';')) {
+                    val name = pair.substringBefore('=').trim()
+                    if (name.isNotEmpty()) names.add(name)
+                }
+            }
+            for (name in names) {
+                cm.setCookie(origin, "$name=; $EXPIRE_COOKIE_ATTR; Path=/")
+                cm.setCookie(origin, "$name=; $EXPIRE_COOKIE_ATTR; Path=/; Domain=.dhu.edu.cn")
+                for (path in extraPaths) {
+                    cm.setCookie(origin, "$name=; $EXPIRE_COOKIE_ATTR; Path=$path")
+                }
+            }
+        }
         cm.flush()
     } catch (e: CancellationException) {
         throw e

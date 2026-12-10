@@ -23,6 +23,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import java.net.URI
 import java.time.LocalDate
 
 /** 东华大学本科教务系统入口（CAS 统一身份认证与 /dhu 业务接口）。 */
@@ -35,8 +36,17 @@ const val DEFAULT_BASE_URL = DHU_BASE_URL
 /** 梧州职业学院金智教务入口（无验证码，纯 Python 签名）。 */
 const val WZZY_BASE_URL = "http://222.217.195.24:805/wzzyjw"
 
-/** 判断教务地址是否属于东华大学教务系统，用于决定作息上限与默认配置。 */
-fun isDhuBaseUrl(url: String): Boolean = url.contains("dhu.edu.cn", ignoreCase = true)
+/** 判断教务地址是否属于东华大学教务系统，严格校对 URI 主机名以避免伪造域名或查询串误判。 */
+fun isDhuBaseUrl(url: String): Boolean {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty()) return false
+    val host = try {
+        URI(trimmed).host?.lowercase()
+    } catch (_: Exception) {
+        null
+    } ?: return false
+    return host == "dhu.edu.cn" || host.endsWith(".dhu.edu.cn")
+}
 
 /**
  * 登录页可选的学校预设。

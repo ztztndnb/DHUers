@@ -515,6 +515,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update {
                     it.copy(
                         settings = freshSettings,
+                        loggedIn = true,
+                        guestMode = false,
                         dhuLoginRequired = false,
                         loginError = null,
                     )

@@ -213,8 +213,9 @@ fun AgendaScreen(
         if (start != null && end != null) "$start – $end" else null
     }
     // 今日节次点阵：有课取该课的马卡龙色，空节是浅灰点
-    val dotCount = remember(dayCourses) {
-        maxOf(8, dayCourses.maxOfOrNull { it.endPeriod } ?: 8).coerceAtMost(12)
+    val dotCount = remember(dayCourses, pts) {
+        maxOf(8, dayCourses.maxOfOrNull { it.endPeriod } ?: 8)
+            .coerceAtMost(maxOf(13, pts.size))
     }
     val dots = remember(dayCourses, dotCount, paletteMap) {
         (1..dotCount).map { p ->

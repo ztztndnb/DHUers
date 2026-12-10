@@ -27,7 +27,14 @@ class DhuPresetAndPeriodsTest {
         assertTrue(SCHOOL_PRESETS.any { it.short == "金智" })
         assertTrue(isDhuBaseUrl("https://jwgl.dhu.edu.cn/dhu"))
         assertTrue(isDhuBaseUrl("https://jwgl.dhu.edu.cn/dhu/"))
+        assertTrue(isDhuBaseUrl("https://dhu.edu.cn"))
+        assertTrue(isDhuBaseUrl("  https://JWGL.DHU.EDU.CN/dhu  "))
         assertFalse(isDhuBaseUrl(URP_BASE_URL))
+        assertFalse(isDhuBaseUrl("https://notdhu.edu.cn"))
+        assertFalse(isDhuBaseUrl("https://evil.com/?q=dhu.edu.cn"))
+        assertFalse(isDhuBaseUrl("https://dhu.edu.cn.evil.com"))
+        assertFalse(isDhuBaseUrl("://malformed uri"))
+        assertFalse(isDhuBaseUrl(""))
     }
 
     @Test

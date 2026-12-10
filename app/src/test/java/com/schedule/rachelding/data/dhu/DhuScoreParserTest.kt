@@ -121,6 +121,20 @@ class DhuScoreParserTest {
     }
 
     @Test
+    fun dhuScoreStatsCountsSingleCharacterGradeLabelsAsPass() {
+        val items = listOf(
+            UrpRepository.ScoreItem("艺术导论", "优", "2", "", "通识课 / 不计绩点", "", "20262027学年第一学期", ""),
+            UrpRepository.ScoreItem("工程训练", "良", "1.5", "", "必修课 / 不计绩点", "", "20262027学年第一学期", ""),
+            UrpRepository.ScoreItem("体育专项", "中", "1", "", "必修课 / 不计绩点", "", "20262027学年第一学期", ""),
+            UrpRepository.ScoreItem("创新实践", "不及格", "1", "", "选修课 / 不计绩点", "", "20262027学年第一学期", ""),
+        )
+        val stats = dhuScoreStatsOf(items)
+        assertEquals(3, stats.passCount)
+        assertEquals(4.5, stats.earnedCredit, 1e-4)
+        assertEquals(4, stats.unknownCount)
+    }
+
+    @Test
     fun termKeyAndTermLabelSupportDhuAndTguFormats() {
         assertEquals("2026-2027-1", termKey("20262027学年第一学期"))
         assertEquals("2026-2027-2", termKey("20262027学年第二学期"))
