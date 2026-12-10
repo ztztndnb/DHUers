@@ -15,14 +15,14 @@
 > 如需商业授权，请先取得作者书面许可；违反者后果自负。
 > 详细条款见 [`USE-POLICY.md`](./USE-POLICY.md)。
 
-基于 [SchedR](https://github.com/Alansmaolt/SchedR)（作者 RachelDing）个人非商业修改与东华大学（DHU）适配的校园助手：支持东华大学本科教务课表（13 节作息）、全学期成绩与官方 5.0 线性绩点、考场查询，同时保留原版学习通、日程、好友课表、快递等功能。
+东华大学（DHU）校园助手：支持东华大学本科教务课表、全学期成绩与 5.0 线性绩点、考场查询，以及学习通、日程、好友课表、快递等功能。
 
-**下载**：[GitHub Releases](https://github.com/ztztndnb/DHUers/releases) | Android 8.0+ | 独立包名 `com.dhuers.app`（可与原版 SchedR 并存安装）
+**下载**：[GitHub Releases](https://github.com/ztztndnb/DHUers/releases) | Android 8.0+
 
 ## 功能
 
 ### 课表
-- 教务同步支持 东华大学（本科教务 CAS 统一身份认证）
+- 本科教务系统一键登录
 - 多周视图、单双周、非本周淡化；学期起始与周数、每节课起止时间全可改
 - 网格 / 日程时间轴 / 桌面小组件三种看法；小组件可显示今日剩余课程、明日课程、天气
 - 课程增删改、调课、备注、课程笔记
