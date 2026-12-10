@@ -29,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -56,10 +57,54 @@ import com.schedule.rachelding.ui.theme.cds.CdsSpace
 import com.schedule.rachelding.ui.theme.cds.CdsType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import java.net.URI
 
 private const val DHU_ENTRY_URL = "$DHU_BASE_URL/studenthome.jsp"
 private const val DHU_COOKIE_ORIGIN = "https://jwgl.dhu.edu.cn"
 private const val EXPIRE_COOKIE_ATTR = "Expires=Thu, 01 Jan 1970 00:00:00 GMT"
+
+/**
+ * 判断当前网页 URL 是否已回到东华本科教务系统登录后页面。
+ *
+ * 只检查路径部分，避免查询参数（如 CAS 回调 ticket）里偶含 login 字样时误判。
+ */
+internal fun isDhuLoggedInLandingUrl(url: String?): Boolean {
+    val raw = url?.trim().orEmpty()
+    if (raw.isEmpty()) return false
+    val uri = try {
+        URI(raw)
+    } catch (_: Exception) {
+        return false
+    }
+    val host = uri.host?.lowercase() ?: return false
+    if (host != "jwgl.dhu.edu.cn") return false
+    val path = uri.path.orEmpty()
+    if (!path.startsWith("/dhu", ignoreCase = true)) return false
+    return !path.contains("casLogout", ignoreCase = true) &&
+        !path.contains("login", ignoreCase = true)
+}
+
+/**
+ * 按优先级合并多条 Cookie 头，先出现的更具体路径（如 /dhu/）覆盖根路径同名项。
+ *
+ * Tomcat 部署在 /dhu 上下文时 JSESSIONID 带 Path=/dhu，仅查根路径拿不到该 Cookie。
+ */
+internal fun mergeCookieHeaders(vararg headers: String?): String {
+    val byName = LinkedHashMap<String, String>()
+    for (header in headers) {
+        if (header.isNullOrBlank()) continue
+        for (part in header.split(';')) {
+            val trimmed = part.trim()
+            if (trimmed.isEmpty()) continue
+            val eq = trimmed.indexOf('=')
+            val name = if (eq >= 0) trimmed.substring(0, eq).trim() else trimmed
+            if (name.isNotEmpty() && !byName.containsKey(name)) {
+                byName[name] = trimmed
+            }
+        }
+    }
+    return byName.values.joinToString("; ")
+}
 
 private val DHU_COOKIE_DOMAINS = listOf(
     "https://jwgl.dhu.edu.cn",
@@ -129,6 +174,7 @@ fun DhuCasLoginSheet(
     val currentOnSuccess by rememberUpdatedState(onSuccess)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var currentUrl by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var verifying by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
@@ -153,24 +199,33 @@ fun DhuCasLoginSheet(
         }
     }
 
-    fun tryCaptureSession(url: String?) {
-        if (done || verifying || url.isNullOrBlank()) return
-        val isDhuHome = url.startsWith("https://jwgl.dhu.edu.cn/dhu/", ignoreCase = true) &&
-            !url.contains("casLogout", ignoreCase = true) &&
-            !url.contains("login", ignoreCase = true)
-        if (!isDhuHome) return
+    fun tryCaptureSession(url: String?, manual: Boolean = false) {
+        if (done || verifying) return
+        if (!isDhuLoggedInLandingUrl(url)) return
 
+        // 按子路径优先读取并合并 Cookie：Tomcat 下发的 JSESSIONID 通常限定在 Path=/dhu
         // Cookie 仅在内存中传递给仓库校验并加密保存，绝不明文落盘或写入日志
         val cookie = try {
             val cm = CookieManager.getInstance()
             cm.flush()
-            cm.getCookie(DHU_COOKIE_ORIGIN).orEmpty()
+            mergeCookieHeaders(
+                cm.getCookie(url),
+                cm.getCookie(DHU_ENTRY_URL),
+                cm.getCookie("$DHU_BASE_URL/"),
+                cm.getCookie(DHU_BASE_URL),
+                cm.getCookie(DHU_COOKIE_ORIGIN),
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             ""
         }
-        if (cookie.isBlank()) return
+        if (cookie.isBlank()) {
+            if (manual) {
+                errorText = "暂未读取到教务会话 Cookie，请稍候或刷新页面后重试"
+            }
+            return
+        }
 
         verifying = true
         errorText = null
@@ -184,6 +239,9 @@ fun DhuCasLoginSheet(
                 is DhuResult.NeedsLogin -> {
                     // 仍处于未登录跳转态，释放校验锁等待用户完成 CAS 登录
                     verifying = false
+                    if (manual) {
+                        errorText = "教务会话暂未生效，请确认已登录并稍候重试"
+                    }
                 }
                 is DhuResult.Error -> {
                     verifying = false
@@ -238,6 +296,11 @@ fun DhuCasLoginSheet(
                 )
                 Spacer(Modifier.width(CdsSpace.md))
             } else {
+                if (isDhuLoggedInLandingUrl(currentUrl)) {
+                    TextButton(onClick = { tryCaptureSession(currentUrl, manual = true) }) {
+                        Text("继续", fontSize = CdsType.body, fontWeight = FontWeight.SemiBold, color = BrandGreen)
+                    }
+                }
                 IconButton(
                     onClick = {
                         errorText = null
@@ -299,10 +362,12 @@ fun DhuCasLoginSheet(
                                 url: String?,
                                 favicon: Bitmap?,
                             ) {
+                                currentUrl = url
                                 loading = true
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
+                                currentUrl = url
                                 loading = false
                                 tryCaptureSession(url)
                             }
