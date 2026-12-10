@@ -19,34 +19,6 @@
 
 **下载**：[GitHub Releases](https://github.com/ztztndnb/DHUers/releases) | Android 8.0+ | 独立包名 `com.dhuers.app`（可与原版 SchedR 并存安装）
 
-## 截图
-
-| 日程 · 正在上课 | 座位预约 | 宿舍电费 |
-| --- | --- | --- |
-| ![日程](docs/screenshots/01-agenda.jpg) | ![座位预约](docs/screenshots/02-seat.jpg) | ![电费](docs/screenshots/03-power.jpg) |
-
-| U净 · 饮水 | U净 · 洗浴 | U净 · 吹风 |
-| --- | --- | --- |
-| ![饮水](docs/screenshots/04-water.jpg) | ![洗浴](docs/screenshots/05-shower.jpg) | ![吹风](docs/screenshots/06-dryer.jpg) |
-
-| 洗衣房下单 | 洗衣订单 · 支付 | 全校洗衣房 |
-| --- | --- | --- |
-| ![洗衣房](docs/screenshots/07-washer-store.jpg) | ![洗衣订单](docs/screenshots/08-washer-order.jpg) | ![洗衣列表](docs/screenshots/09-washer-list.jpg) |
-
-| 座位预约时段 | 节假日调休 | 学习通作业列表 |
-| --- | --- | --- |
-| ![座位预约时段](docs/screenshots/10-seat-booking.jpg) | ![节假日调休](docs/screenshots/11-holiday.jpg) | ![作业列表](docs/screenshots/12-homework-list.jpg) |
-
-| 作业逾期 | 作业详情 | 作业作答 |
-| --- | --- | --- |
-| ![作业逾期](docs/screenshots/13-homework-overdue.jpg) | ![作业详情](docs/screenshots/14-homework-detail.jpg) | ![作业作答](docs/screenshots/15-homework-answer.jpg) |
-
-| 空闲教室 · 按楼栋懒加载 |
-| --- |
-| ![空闲教室](docs/screenshots/16-free-classroom.jpg) |
-
-更多配图文案见 [PROMO.md](PROMO.md)。
-
 ## 功能
 
 ### 课表
