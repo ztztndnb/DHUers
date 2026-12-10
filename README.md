@@ -15,9 +15,11 @@
 > 如需商业授权，请先取得作者书面许可；违反者后果自负。
 > 详细条款见 [`USE-POLICY.md`](./USE-POLICY.md)。
 
-基于 [SchedR](https://github.com/Alansmaolt/SchedR)（作者 RachelDing）个人非商业修改与东华大学（DHU）适配的校园助手：支持东华大学本科教务课表、成绩、5.0 绩点与考场查询，同时保留原版学习通、日程、好友课表、快递等功能。
+基于 [SchedR](https://github.com/Alansmaolt/SchedR)（作者 RachelDing）个人非商业修改与东华大学（DHU）适配的校园助手：支持东华大学本科教务课表（13 节作息）、全学期成绩与官方 5.0 线性绩点、考场查询，同时保留原版学习通、日程、好友课表、快递等功能。
 
-> **来源与许可**：本项目基于 **SchedR**（RachelDing，MIT License，Copyright (c) 2026 RachelDing contributors）与上游 [f3ngka0/youwu](https://github.com/f3ngka0/youwu)（有梧，MIT License，Copyright (c) 2026 Youwu contributors）修改而来，完整保留 [`LICENSE`](./LICENSE) 与 [`USE-POLICY.md`](./USE-POLICY.md)。
+**下载**：[GitHub Releases](https://github.com/ztztndnb/DHUers/releases) | Android 8.0+ | 独立包名 `com.dhuers.app`（可与原版 SchedR 并存安装）
+
+> **来源与许可**：本项目基于 **SchedR**（RachelDing，MIT License，Copyright (c) 2026 RachelDing contributors）与上游 [f3ngka0/youwu](https://github.com/f3ngka0/youwu)（有梧，MIT License，Copyright (c) 2026 Youwu contributors）修改而来，完整保留 [`LICENSE`](./LICENSE) 与 [`USE-POLICY.md`](./USE-POLICY.md)。本衍生分支为个人维护版本，**不代表原作者或上游项目为其背书**。
 >
 > **第三方模块**：「快递」功能移植自 [njpemo/MaShangQu-APP](https://github.com/njpemo/MaShangQu-APP)（MIT License），详见文末「第三方」。
 >
@@ -54,7 +56,8 @@
 ## 功能
 
 ### 课表
-- 教务一键同步（URP / 金智），仅限天津工业大学与梧州职业学院
+- 教务同步支持 **东华大学（本科教务 CAS 统一身份认证，默认 13 节作息）**，并保留天津工业大学（URP）与梧州职业学院（金智）
+- 东华大学模式下自动隐藏不适用的「电费」「座位预约」「调课通知」快捷入口
 - 多周视图、单双周、非本周淡化；学期起始与周数、每节课起止时间全可改
 - 网格 / 日程时间轴 / 桌面小组件三种看法；小组件可显示今日剩余课程、明日课程、天气
 - 课程增删改、调课、备注、课程笔记
@@ -71,7 +74,8 @@
 - 切换节次 / 日期时保留上次结果并提示「正在刷新」，不整屏盖骨架屏
 
 ### 成绩与学习
-- 成绩查询；**绩点只统计必修课**，按必修学分加权均分换算（`4 − 3×(均分−100)²/1600`），总学分与通过数仍按全量
+- 东华大学成绩查询：支持全学期与分学期筛选、学分与通过数统计，以及官方 5.0 线性绩点换算（60 分起 `0.1 × 成绩 - 5`），同时支持东华本科考场查询
+- URP 成绩查询：**绩点只统计必修课**，按必修学分加权均分换算（`4 − 3×(均分−100)²/1600`），总学分与通过数仍按全量
 - 另有加权均分、分数分布、专业课占比
 - 后台轮询新成绩，出分推送通知
 - 课表洞察：今日学费消耗、作息健康指数、连堂与空档统计、考试周倒计时
@@ -111,7 +115,7 @@
 - 常用应用面板：取件码入口 + 自定义快捷工具，可排序
 - 备份与恢复：课表 / 设置 / 收藏整包导出（zip），支持从文件导入、每天自动备份
 - 外观：明暗主题、图标风格、底栏排序自定义
-- 更新检测：**默认走 Gitee 的 update.json**（国内直连稳定），可自定义清单地址；GitHub Releases 作为备选
+- 更新检测：默认走 [DHUers GitHub Releases](https://github.com/ztztndnb/DHUers/releases)，支持在高级设置中自定义清单地址
 
 ## 最近更新
 
@@ -149,9 +153,9 @@
 
 ## 构建
 
-构建只在 GitHub Actions 上进行（`.github/workflows/build.yml`）：
-- push 到 `main` 只编译并上传 artifact（保留 14 天），**不会**自动发 Release
-- 要发 Release 需手动触发 workflow_dispatch 并勾选 `make_release=true`；同步到 Gitee Release 还需要配置 `GITEE_TOKEN`
+构建在 GitHub Actions 上进行（`.github/workflows/build.yml`）：
+- push 到 `main` 会先跑单元测试，再编译并上传 APK artifact（保留 2 天），**不会**自动发 Release
+- 要发 Release 需手动触发 `workflow_dispatch` 并勾选 `make_release=true`
 - 签名需要 `KEYSTORE_B64` 与 `KEYSTORE_PROPS` 两个 secret，未配置时产物为 debug 包
 - 环境以 `build.gradle.kts` 为准：JDK 21（CI）、Java 17（compileOptions）、Chaquopy Python 3.12
 
@@ -159,16 +163,13 @@
 
 ## 与原项目的差异
 
-| 方面 | 有梧 | SchedR |
-| --- | --- | --- |
-| 目标学校 | 梧州学院（金智） | 天津工业大学（URP）为主，保留金智支持 |
-| 日程 | 首页信息较少 | 重做：区分「上课中 / 课间 / 下节」三种时刻，给剩余分钟数 |
-| 学习 | 基础 | 增加成绩轮询、考研模块、四六级、便签提醒、成绩统计 |
-| 校园生活 | 饮水、浴室热水 | 换为 U净：洗衣 / 饮水 / 洗浴 / 吹风，含支付与通知 |
-| 座位预约 | 无 | 学习通座位预约全流程 |
-| 备份 | 无 | 整包导出 / 导入 / 自动备份 |
-| 扫码 | 无 | 自研扫码页（CameraX + ML Kit），四个业务共用 |
-| 包名 | `com.fengkao.timetable` | `com.schedule.rachelding` |
+| 方面 | 有梧 | SchedR | DHUers（本分支） |
+| --- | --- | --- | --- |
+| 目标学校 | 梧州学院（金智） | 天津工业大学（URP）为主，保留金智支持 | 东华大学（DHU CAS 本科教务）为主，保留 URP / 金智 |
+| 课表与作息 | 基础课表 | 10 节作息、多周视图、异动比对 | 东华 13 节默认作息、CAS 网页登录与会话加密复用 |
+| 成绩与考场 | 基础 | URP 必修绩点、成绩轮询、考研 / 四六级 | 东华全学期成绩、5.0 线性绩点、东华考场查询 |
+| 常用应用 | 无 | 首页宫格 + 上滑工具栏 | 东华模式下自动隐藏电费 / 座位预约 / 调课通知 |
+| 包名 | `com.fengkao.timetable` | `com.schedule.rachelding` | `com.dhuers.app`（可与原版并存） |
 
 ## 免责声明
 

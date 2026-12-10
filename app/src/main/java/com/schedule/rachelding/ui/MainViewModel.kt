@@ -1733,15 +1733,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val checker = com.schedule.rachelding.data.update.UpdateChecker(
                 com.schedule.rachelding.BuildConfig.VERSION_NAME,
             )
-            // 多源并查、取版本最高的那个：
-            //   GitHub Release / Gitee Release 任一发布都能被发现，
-            //   静态 update.json 只作兜底，不再是唯一决定因素。
+            // 优先使用用户在设置里填写的自定义更新源，默认回退到 DHUers GitHub Releases。
             val sources = listOf(
-                // Gitee 优先（国内可达性好），GitHub 次之，静态清单兜底
-                "https://gitee.com/api/v5/repos/A3238267611/SchedR/releases/latest",
-                "https://api.github.com/repos/Alansmaolt/SchedR/releases/latest",
-                "https://gitee.com/A3238267611/SchedR/raw/main/update.json",
                 primary,
+                "https://api.github.com/repos/ztztndnb/DHUers/releases/latest",
             ).filter { it.isNotBlank() }.distinct()
 
             var best: com.schedule.rachelding.data.update.UpdateInfo? = null

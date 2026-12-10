@@ -105,13 +105,12 @@ val SCHOOL_PRESETS = listOf(
 )
 
 /**
- * 默认更新源：Gitee 仓库里的 update.json（每个 Release 更新一次）。
+ * 默认更新源：DHUers GitHub Releases API。
  *
- * 为什么不用 GitHub：国内直连 api.github.com 时好时坏，
- * 而 Gitee 的 raw 是稳定可达的；APK 也挂在 Gitee 发行版里。
+ * 用户也可以在「高级设置 -> 更新源地址」中替换为自定义的 update.json 地址。
  */
 const val DEFAULT_UPDATE_MANIFEST =
-    "https://gitee.com/A3238267611/SchedR/raw/main/update.json"
+    "https://api.github.com/repos/ztztndnb/DHUers/releases/latest"
 
 data class AppSettings(
     val account: String = "",

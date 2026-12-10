@@ -104,7 +104,12 @@ jobs:
       - name: 读取版本号
         run: echo "APP_VERSION=$(grep -m1 '^appVersionName=' gradle.properties | cut -d= -f2)" >> "$GITHUB_ENV"
 
-      - name: 编译 release
+      - name: 运行单元测试
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --no-daemon --build-cache --max-workers=4
+
+      - name: 编译 APK
         # 提速的几处（都是针对这台 4 vCPU 的 runner）：
         #   --max-workers=4  gradle.properties 为了手机不烫手把 worker 压到 2，
         #                    CI 上没必要跟着保守，放回 4 让 R8/dex/Kotlin 并行起来
@@ -117,76 +122,27 @@ jobs:
             ./gradlew assembleRelease --no-daemon --build-cache \
               --max-workers=4 -x lintVitalRelease --stacktrace
           else
-            # fork 场景：仓库里没有密钥库，release 会是一包装不上的未签名包，
-            # 所以这里改出 debug（自带调试签名，能直接安装试用）。
+            # 仓库未配置签名密钥时改出 debug（自带调试签名，可直接安装试用）。
             ./gradlew assembleDebug --no-daemon --build-cache --max-workers=4
           fi
 
       - name: 发布 Release
-        # 默认不自动发：push 只构建出 artifact（14 天），不往 Releases 里堆版本。
-        # 需要发版时到 Actions 页面点一次 Run workflow（workflow_dispatch），
-        # 这一条才会把 v<versionName> 的 Release 和 APK 附件建出来。
-        # 发版后 App 里把「更新源」填成
-        #   https://api.github.com/repos/<owner>/<repo>/releases/latest
-        # 就能直接检测更新（私有仓库匿名读不到，所以现在只能手动填别的清单地址）。
+        # 默认不自动发：push 只构建出 artifact，不往 Releases 里堆版本。
+        # 需要发版时到 Actions 页面点一次 Run workflow（workflow_dispatch）并勾选 make_release。
         if: inputs.make_release == true && env.SIGNED == 'yes'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.APP_VERSION }}
-          name: SchedR v${{ env.APP_VERSION }}
+          name: DHUers v${{ env.APP_VERSION }}
           body: 自动构建自 ${{ github.sha }}
           files: app/build/outputs/apk/release/*.apk
           make_latest: true
           fail_on_unmatched_files: false
 
-      - name: 同步到 Gitee Release
-        # 只在手动 Run workflow 时推，和上面那条 Release 同一个开关。
-        # push 构建只留 artifact，不会在 Gitee 上堆版本。
-        if: github.event_name == 'workflow_dispatch' && env.SIGNED == 'yes'
-        env:
-          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
-        run: |
-          set -uo pipefail
-          APK=$(ls app/build/outputs/apk/release/*.apk 2>/dev/null | head -1 || true)
-          if [ -z "${APK:-}" ]; then echo "没有产物，跳过"; exit 0; fi
-          API="https://gitee.com/api/v5/repos/A3238267611/SchedR"
-          TAG="v${APP_VERSION}"
-
-          RID=$(curl -s -X POST "$API/releases" \
-            -d "access_token=$GITEE_TOKEN" \
-            -d "tag_name=$TAG" \
-            -d "name=SchedR $APP_VERSION" \
-            -d "body=自动构建自 $GITHUB_SHA" \
-            -d "target_commitish=main" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2 || true)
-
-          if [ -z "${RID:-}" ]; then
-            RID=$(curl -s "$API/releases/tags/$TAG?access_token=$GITEE_TOKEN" | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2 || true)
-          fi
-
-          if [ -z "${RID:-}" ]; then
-            echo "Gitee release 建不出来，跳过附件上传"
-            exit 0
-          fi
-
-          # 附件幂等：Gitee 不会覆盖同名附件，重复触发会在同一 release 里堆出两个
-          # 同名 asset，而 /download/<tag>/<name> 解析到哪一个不确定（可能给旧包）。
-          # 所以上传前先删掉同名的旧附件。只用 run 里已有的 curl + 自带 python3。
-          APK_NAME=$(basename "$APK")
-          OLD_IDS=$(curl -s "$API/releases/$RID/attach_files?access_token=$GITEE_TOKEN&per_page=50" \
-            | python3 -c 'import json,sys;d=json.load(sys.stdin);print("\n".join(str(a.get("id")) for a in d if isinstance(a,dict) and a.get("name")==sys.argv[1]))' "$APK_NAME" 2>/dev/null || true)
-          for AID in ${OLD_IDS:-}; do
-            echo "删除同名旧附件 id=$AID"
-            curl -s -X DELETE "$API/releases/$RID/attach_files/$AID?access_token=$GITEE_TOKEN" \
-              -w "delete HTTP %{http_code}\n" || true
-          done
-
-          curl -s -X POST "$API/releases/$RID/attach_files?access_token=$GITEE_TOKEN" \
-            -F "file=@$APK" -w "\nattach HTTP %{http_code}\n"
-
       - name: 上传 APK
         uses: actions/upload-artifact@v4
         with:
-          name: SchedR-${{ env.SIGNED == 'yes' && 'release' || 'debug' }}
+          name: DHUers-${{ env.SIGNED == 'yes' && 'release' || 'debug' }}
           path: app/build/outputs/apk/*/*.apk
           # ★ 免费额度只有 0.5 GB，单个 APK 约 33 MB，14 天保留会把配额撑满；
           #   artifact 只是中转，产物已有 Release 与本机 /workspace/builds 留存，所以压到 2 天。
