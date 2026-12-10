@@ -15,6 +15,7 @@ import com.schedule.rachelding.data.TermCalculator
 import com.schedule.rachelding.data.model.CourseMeta
 import com.schedule.rachelding.data.model.PeriodTime
 import com.schedule.rachelding.data.model.defaultPeriodTimes
+import com.schedule.rachelding.data.model.dhuDefaultPeriodTimes
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -24,12 +25,18 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
 
+/** 东华大学本科教务系统入口（CAS 统一身份认证与 /dhu 业务接口）。 */
+const val DHU_BASE_URL = "https://jwgl.dhu.edu.cn/dhu"
+
 /** URP 教务系统默认入口（登录页 /login，验证码 /img/captcha.jpg）。 */
 const val URP_BASE_URL = "https://jwxs.tiangong.edu.cn"
-const val DEFAULT_BASE_URL = URP_BASE_URL
+const val DEFAULT_BASE_URL = DHU_BASE_URL
 
 /** 梧州职业学院金智教务入口（无验证码，纯 Python 签名）。 */
 const val WZZY_BASE_URL = "http://222.217.195.24:805/wzzyjw"
+
+/** 判断教务地址是否属于东华大学教务系统，用于决定作息上限与默认配置。 */
+fun isDhuBaseUrl(url: String): Boolean = url.contains("dhu.edu.cn", ignoreCase = true)
 
 /**
  * 登录页可选的学校预设。
@@ -51,6 +58,13 @@ data class SchoolPreset(
 )
 
 val SCHOOL_PRESETS = listOf(
+    SchoolPreset(
+        name = "东华大学",
+        baseUrl = DHU_BASE_URL,
+        note = "统一身份认证登录，支持课表、成绩与考场查询",
+        short = "DHU",
+        english = "DONGHUA UNIVERSITY",
+    ),
     SchoolPreset(
         name = "天津工业大学",
         baseUrl = URP_BASE_URL,
@@ -288,17 +302,20 @@ data class AppSettings(
     fun pollWindowText(): String = "$pollWindowStart – $pollWindowEnd"
 
     fun periodTimes(): List<PeriodTime> {
-        val raw = if (periodTimesJson.isBlank()) defaultPeriodTimes()
+        val dhu = isDhuBaseUrl(baseUrl)
+        val fallback = if (dhu) dhuDefaultPeriodTimes() else defaultPeriodTimes()
+        val raw = if (periodTimesJson.isBlank()) fallback
         else runCatching {
             json.decodeFromString(ListSerializer(PeriodTime.serializer()), periodTimesJson)
-        }.getOrDefault(defaultPeriodTimes())
-        // ★ 上限 10 节。
+        }.getOrDefault(fallback)
+        // ★ 东华大学最多 13 节（含晚间 10-13 节），其余学校维持 10 节上限。
         //
-        // 只改 defaultPeriodTimes() 不够：手机里已经存了 12 节的时间表，
-        // 默认值只在「从未设置过」时生效。这里在读取时统一裁掉超出的节次，
+        // 只改默认列表不够：手机里已经存了超限节次的时间表时，
+        // 默认值只在「从未设置过」时生效。这里在读取时按学校上限统一裁掉超出的节次，
         // 旧数据也能立即生效，不需要用户去设置里手动删。
         // 只截断不重排，不影响用户自定义的时间。
-        return raw.filter { it.period <= 10 }.sortedBy { it.period }
+        val maxPeriod = if (dhu) 13 else 10
+        return raw.filter { it.period <= maxPeriod }.sortedBy { it.period }
     }
 }
 

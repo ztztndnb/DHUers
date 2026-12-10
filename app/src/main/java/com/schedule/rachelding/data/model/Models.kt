@@ -174,6 +174,28 @@ fun defaultPeriodTimes(): List<PeriodTime> = listOf(
 )
 
 /**
+ * 东华大学松江与延安路校区统一 13 节标准作息时间表。
+ *
+ * 东华大学除白天 1-9 节外包含晚间 10-13 节课程，与原有 10 节默认作息时间不同，
+ * 单独定义以避免影响原有天大与梧州预设。
+ */
+fun dhuDefaultPeriodTimes(): List<PeriodTime> = listOf(
+    PeriodTime(1, 8, 15, 9, 0),
+    PeriodTime(2, 9, 0, 9, 45),
+    PeriodTime(3, 10, 5, 10, 50),
+    PeriodTime(4, 10, 50, 11, 35),
+    PeriodTime(5, 13, 0, 13, 45),
+    PeriodTime(6, 13, 45, 14, 30),
+    PeriodTime(7, 14, 50, 15, 35),
+    PeriodTime(8, 15, 35, 16, 20),
+    PeriodTime(9, 16, 20, 17, 5),
+    PeriodTime(10, 18, 0, 18, 45),
+    PeriodTime(11, 18, 45, 19, 30),
+    PeriodTime(12, 19, 50, 20, 35),
+    PeriodTime(13, 20, 35, 21, 20),
+)
+
+/**
  * 连堂合并：把「同一门课、同一天、节次相连」的几条合成一条。
  *
  * ★ 为什么需要
