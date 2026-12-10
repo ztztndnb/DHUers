@@ -168,6 +168,18 @@ jobs:
             exit 0
           fi
 
+          # 附件幂等：Gitee 不会覆盖同名附件，重复触发会在同一 release 里堆出两个
+          # 同名 asset，而 /download/<tag>/<name> 解析到哪一个不确定（可能给旧包）。
+          # 所以上传前先删掉同名的旧附件。只用 run 里已有的 curl + 自带 python3。
+          APK_NAME=$(basename "$APK")
+          OLD_IDS=$(curl -s "$API/releases/$RID/attach_files?access_token=$GITEE_TOKEN&per_page=50" \
+            | python3 -c 'import json,sys;d=json.load(sys.stdin);print("\n".join(str(a.get("id")) for a in d if isinstance(a,dict) and a.get("name")==sys.argv[1]))' "$APK_NAME" 2>/dev/null || true)
+          for AID in ${OLD_IDS:-}; do
+            echo "删除同名旧附件 id=$AID"
+            curl -s -X DELETE "$API/releases/$RID/attach_files/$AID?access_token=$GITEE_TOKEN" \
+              -w "delete HTTP %{http_code}\n" || true
+          done
+
           curl -s -X POST "$API/releases/$RID/attach_files?access_token=$GITEE_TOKEN" \
             -F "file=@$APK" -w "\nattach HTTP %{http_code}\n"
 
