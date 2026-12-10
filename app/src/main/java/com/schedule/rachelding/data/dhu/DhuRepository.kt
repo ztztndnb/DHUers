@@ -335,12 +335,10 @@ class DhuRepository private constructor(
     }
 
     private fun looksLikeCasLoginHtml(text: String): Boolean {
-        val trimmed = text.trimStart()
-        return trimmed.contains("统一身份认证") ||
-            trimmed.contains("auth.dhu.edu.cn", ignoreCase = true) ||
-            trimmed.contains("cas/login", ignoreCase = true) ||
-            trimmed.startsWith("<!DOCTYPE", ignoreCase = true) ||
-            trimmed.startsWith("<html", ignoreCase = true)
+        // 仅依据 CAS 登录特征判定，避免普通 HTML 页面（如 toPage 结构变更或维护页）被误判为会话失效引发死循环重登
+        return text.contains("统一身份认证") ||
+            text.contains("auth.dhu.edu.cn", ignoreCase = true) ||
+            text.contains("cas/login", ignoreCase = true)
     }
 
     internal companion object {

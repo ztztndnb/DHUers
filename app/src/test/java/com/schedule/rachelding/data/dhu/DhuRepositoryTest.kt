@@ -189,4 +189,90 @@ class DhuRepositoryTest {
         val res = repo.fetchScores()
         assertTrue(res is DhuResult.Error)
     }
+
+    @Test
+    fun verifyAndSaveSessionReturnsErrorOnNonCasHtmlWithoutStudentCode() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/dhu/micro/checkStudentTypes" -> MockResponse().setBody(
+                    """{"success":true,"studentTypes":["STUDENT"]}"""
+                )
+                "/dhu/StudentCourseTable/toPage" -> MockResponse().setBody(
+                    "<!DOCTYPE html><html><body>无学号</body></html>"
+                )
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val res = repo.verifyAndSaveSession("JSESSIONID=valid")
+        assertTrue(res is DhuResult.Error)
+        assertTrue((res as DhuResult.Error).message.contains("未解析到学号"))
+        assertFalse(repo.hasSession())
+    }
+
+    @Test
+    fun verifyAndSaveSessionReturnsNeedsLoginOnCasHtmlFromToPage() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/dhu/micro/checkStudentTypes" -> MockResponse().setBody(
+                    """{"success":true,"studentTypes":["STUDENT"]}"""
+                )
+                "/dhu/StudentCourseTable/toPage" -> MockResponse().setBody(
+                    """<!DOCTYPE html><html><title>统一身份认证</title><form action="https://auth.dhu.edu.cn/cas/login"></form></html>"""
+                )
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val res = repo.verifyAndSaveSession("JSESSIONID=expired")
+        assertTrue(res is DhuResult.NeedsLogin)
+        assertFalse(repo.hasSession())
+    }
+
+    @Test
+    fun returnsErrorWhenJsonEndpointReturnsNonCasHtml() = runBlocking {
+        memoryStore.save(DhuSession("JSESSIONID=valid", "251310129", "张三", 1L))
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("<!DOCTYPE html><html><body>系统维护中</body></html>")
+        )
+        val res = repo.fetchSchedule()
+        assertTrue(res is DhuResult.Error)
+    }
+
+    @Test
+    fun verifyAndSaveSessionReturnsErrorWhenStorageSaveFails() = runBlocking {
+        val failingStorage = object : DhuSessionStorage {
+            override fun load(): DhuSession? = null
+            override fun save(session: DhuSession) {
+                throw IllegalStateException("东华会话加密保存失败")
+            }
+
+            override fun clear() = Unit
+        }
+        val failingRepo = DhuRepository.forTesting(
+            baseUrl = server.url("/dhu").toString().trimEnd('/'),
+            storage = failingStorage,
+            client = OkHttpClient.Builder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build(),
+        )
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/dhu/micro/checkStudentTypes" -> MockResponse().setBody(
+                    """{"success":true,"studentTypes":["STUDENT"]}"""
+                )
+                "/dhu/StudentCourseTable/toPage" -> MockResponse().setBody(
+                    """<script>var studentCode = '251310129';$("#changeName2").html("学号：251310129&nbsp;姓名：<font style='color:red'>张三</font>");</script>"""
+                )
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val res = failingRepo.verifyAndSaveSession("JSESSIONID=abc123")
+        assertTrue(res is DhuResult.Error)
+        assertEquals("东华会话加密保存失败", (res as DhuResult.Error).message)
+    }
 }

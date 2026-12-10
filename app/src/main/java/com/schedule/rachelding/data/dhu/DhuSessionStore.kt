@@ -54,7 +54,8 @@ class FileDhuSessionStore(context: Context) : DhuSessionStorage {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // 写盘失败时不向上抛敏感明文或阻断调用方，由后续读取自动降级为需重新登录
+            // 加密或写盘失败时抛出脱敏异常通知上层，绝不携带明文会话或原始敏感上下文
+            throw IllegalStateException("东华会话加密保存失败")
         }
     }
 
