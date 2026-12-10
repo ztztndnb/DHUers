@@ -745,23 +745,41 @@ private fun formatTime(ts: Long): String =
 // 局部组件
 // ────────────────────────────────────────────────────────────────────────
 
-/** 学期键归一化：只取前三段，避免末段培养计划序号把同学期拆成两段 */
-private fun termKey(raw: String): String {
-    val parts = raw.split("-")
-    return if (parts.size >= 3) parts.take(3).joinToString("-") else raw.ifBlank { "未知" }
+private val DHU_ZH_TERM_RE = Regex("""^(\d{4})(\d{4})学年第([一二三123])学期$""")
+private val DHU_CODE_TERM_RE = Regex("""^(\d{4})(\d{4})([as])$""", RegexOption.IGNORE_CASE)
+
+/** 学期键归一化：兼容天大四段格式与东华学年学期格式 */
+internal fun termKey(raw: String): String {
+    val trimmed = raw.trim()
+    DHU_ZH_TERM_RE.matchEntire(trimmed)?.let { m ->
+        val termNum = when (m.groupValues[3]) {
+            "一", "1" -> "1"
+            "二", "2" -> "2"
+            else -> "3"
+        }
+        return "${m.groupValues[1]}-${m.groupValues[2]}-$termNum"
+    }
+    DHU_CODE_TERM_RE.matchEntire(trimmed)?.let { m ->
+        val termNum = if (m.groupValues[3].equals("a", ignoreCase = true)) "1" else "2"
+        return "${m.groupValues[1]}-${m.groupValues[2]}-$termNum"
+    }
+    val parts = trimmed.split("-")
+    return if (parts.size >= 3) parts.take(3).joinToString("-") else trimmed.ifBlank { "未知" }
 }
 
-/** 学期显示名：「2025-2026-1」→「25-26 第1学期」
- *
- * 学年压缩成后两位：完整写「2025-2026」时，两个 chip 加起来超过屏幕宽度，
- * 第二个会被裁掉一半（真机截图确认过）。短标签能一屏放下 3~4 个学期。
- */
-private fun termLabel(term: String): String {
-    val p = term.split("-")
+/** 学期显示名：「2025-2026-1」转为「25-26 秋」，「2025-2026-2」转为「25-26 春」 */
+internal fun termLabel(term: String): String {
+    val normalized = if (term.isBlank() || term.contains("-")) term else termKey(term)
+    val p = normalized.split("-")
     return if (p.size >= 3) {
         val a = p[0].takeLast(2)
         val b = p[1].takeLast(2)
-        "$a-$b 第${p[2]}学期"
+        val season = when (p[2]) {
+            "1" -> "秋"
+            "2" -> "春"
+            else -> "第${p[2]}学期"
+        }
+        "$a-$b $season"
     } else term
 }
 
