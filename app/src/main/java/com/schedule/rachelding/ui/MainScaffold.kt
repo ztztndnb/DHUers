@@ -799,16 +799,6 @@ fun MainScaffold(viewModel: MainViewModel) {
         onDoneEditing = { sheetEditing = false },
     )
 
-    if (state.dhuLoginRequired) {
-        com.schedule.rachelding.ui.common.EmilRoute("dhu_cas_login_main") {
-            com.schedule.rachelding.ui.login.DhuCasLoginSheet(
-                dhu = appContainer.dhu,
-                onSuccess = viewModel::completeDhuLogin,
-                onDismiss = viewModel::cancelDhuLogin,
-            )
-        }
-    }
-
     // 检查更新：冷启动在后台静默查一次（12 小时内不重复），命中就弹窗
     LaunchedEffect(Unit) { viewModel.autoCheckUpdate() }
     // 常驻后台不销毁时 LaunchedEffect 不会重跑；回到前台再查一次（12h 节流在 VM 里）

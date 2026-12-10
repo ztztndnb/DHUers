@@ -12,12 +12,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.schedule.rachelding.ui.MainScaffold
 import com.schedule.rachelding.ui.MainViewModel
+import com.schedule.rachelding.ui.common.EmilRoute
+import com.schedule.rachelding.ui.login.DhuCasLoginSheet
 import com.schedule.rachelding.ui.login.FetchProgressScreen
 import com.schedule.rachelding.ui.login.LoginScreen
 import com.schedule.rachelding.ui.theme.SageBg
@@ -159,35 +163,52 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppRoot(viewModel: MainViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    when {
-        !state.bootstrapped -> Box(
-            Modifier.fillMaxSize().background(SageBg),
-            contentAlignment = Alignment.Center,
-        ) { CircularProgressIndicator(color = com.schedule.rachelding.ui.theme.BrandGreen) }
+    val context = LocalContext.current
+    val appContainer = remember(context) {
+        (context.applicationContext as TimetableApp).container
+    }
+    Box(Modifier.fillMaxSize()) {
+        when {
+            !state.bootstrapped -> Box(
+                Modifier.fillMaxSize().background(SageBg),
+                contentAlignment = Alignment.Center,
+            ) { CircularProgressIndicator(color = com.schedule.rachelding.ui.theme.BrandGreen) }
 
-        !state.settings.welcomeCompleted -> WelcomeScreen(viewModel)
+            !state.settings.welcomeCompleted -> WelcomeScreen(viewModel)
 
-        // ★ 顺序很重要：进度页要排在登录页判定**之前**。
-        //
-        // doLogin 一开始就把 firstFetchActive 设为 true 来显示这个页面，
-        // 但那时 loggedIn 还是 false（要等同步成功才置 true）。
-        // 如果把 !loggedIn 放在前面，进度页永远轮不到显示，
-        // 主人喜欢的那段「连接教务系统 → 解析课程数据」的加载过程就没了。
-        //
-        // 只有在「没有在同步、也不在失败待重试」时才回登录页。
-        state.firstFetchActive || state.firstFetchFailed -> FetchProgressScreen(
-            logs = state.fetchLogs,
-            failed = state.firstFetchFailed,
-            onRetry = viewModel::retryFirstFetch,
-            // 登录成功但课表没取到 → 可以带缓存进入；
-            // 登录本身失败（loggedIn=false）→ 只能回登录页改密码
-            onSkip = if (state.loggedIn) viewModel::skipFirstFetch
-                     else viewModel::backToLoginFromProgress,
-            skipLabel = if (state.loggedIn) "跳过进入" else "返回登录",
-        )
+            // ★ 顺序很重要：进度页要排在登录页判定**之前**。
+            //
+            // doLogin 一开始就把 firstFetchActive 设为 true 来显示这个页面，
+            // 但那时 loggedIn 还是 false（要等同步成功才置 true）。
+            // 如果把 !loggedIn 放在前面，进度页永远轮不到显示，
+            // 主人喜欢的那段「连接教务系统 → 解析课程数据」的加载过程就没了。
+            //
+            // 只有在「没有在同步、也不在失败待重试」时才回登录页。
+            state.firstFetchActive || state.firstFetchFailed -> FetchProgressScreen(
+                logs = state.fetchLogs,
+                failed = state.firstFetchFailed,
+                onRetry = viewModel::retryFirstFetch,
+                // 登录成功但课表没取到 → 可以带缓存进入；
+                // 登录本身失败（loggedIn=false）→ 只能回登录页改密码
+                onSkip = if (state.loggedIn) viewModel::skipFirstFetch
+                         else viewModel::backToLoginFromProgress,
+                skipLabel = if (state.loggedIn) "跳过进入" else "返回登录",
+            )
 
-        !state.loggedIn && !state.guestMode -> LoginScreen(viewModel)
+            !state.loggedIn && !state.guestMode -> LoginScreen(viewModel)
 
-        else -> MainScaffold(viewModel)
+            else -> MainScaffold(viewModel)
+        }
+
+        // 全局东华 CAS 登录覆盖层：统一覆盖欢迎引导、登录页与主界面，避免各入口重复挂载
+        if (state.dhuLoginRequired) {
+            EmilRoute("dhu_cas_login_global") {
+                DhuCasLoginSheet(
+                    dhu = appContainer.dhu,
+                    onSuccess = viewModel::completeDhuLogin,
+                    onDismiss = viewModel::cancelDhuLogin,
+                )
+            }
+        }
     }
 }

@@ -459,6 +459,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(dhuLoginRequired = false, loginError = null) }
 
             if (isInitialLogin) {
+                // 若在初次欢迎引导中完成东华认证，需先标记欢迎引导已完成，
+                // 否则 AppRoot 会继续停在 WelcomeScreen 分支，无法过渡到 FetchProgressScreen 展示首同步进度
+                if (!_state.value.settings.welcomeCompleted) {
+                    container.settings.completeWelcome()
+                    reloadSettings()
+                }
                 _state.update {
                     it.copy(
                         firstFetchActive = true,

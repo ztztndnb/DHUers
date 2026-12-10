@@ -79,9 +79,6 @@ import com.schedule.rachelding.data.local.URP_BASE_URL
 import com.schedule.rachelding.data.local.SCHOOL_PRESETS
 import com.schedule.rachelding.data.local.SchoolPreset
 import com.schedule.rachelding.data.local.isDhuBaseUrl
-import com.schedule.rachelding.TimetableApp
-import com.schedule.rachelding.ui.common.EmilRoute
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -99,10 +96,6 @@ import kotlinx.coroutines.delay
 @Composable
 fun LoginScreen(viewModel: MainViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val appContainer = remember(context) {
-        (context.applicationContext as TimetableApp).container
-    }
     Box(
         Modifier
             .fillMaxSize()
@@ -168,16 +161,6 @@ fun LoginScreen(viewModel: MainViewModel) {
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
-        }
-
-        if (state.dhuLoginRequired) {
-            EmilRoute("dhu_cas_login_screen") {
-                DhuCasLoginSheet(
-                    dhu = appContainer.dhu,
-                    onSuccess = viewModel::completeDhuLogin,
-                    onDismiss = viewModel::cancelDhuLogin,
-                )
-            }
         }
     }
 }
