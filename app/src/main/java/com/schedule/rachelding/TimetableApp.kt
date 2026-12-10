@@ -13,6 +13,7 @@ import com.schedule.rachelding.data.ScheduleRepository
 import com.schedule.rachelding.data.ScoreCache
 import com.schedule.rachelding.data.UrpRepository
 import com.schedule.rachelding.data.WzzyRepository
+import com.schedule.rachelding.data.dhu.DhuRepository
 import com.chaquo.python.Python
 import com.schedule.rachelding.data.local.ScheduleCache
 import com.schedule.rachelding.data.local.BottomBarStore
@@ -40,7 +41,9 @@ class AppContainer(context: Context) {
     /** 调课 / 停课的本地规则（只影响指定那一周） */
     val adjustments = com.schedule.rachelding.data.local.CourseAdjustmentStore(appContext)
     val notes = CourseNoteStore(appContext)
-    val repository = ScheduleRepository(appContext, settings, cache, changes) { Python.getInstance() }
+    /** 东华大学本科教务仓库（纯 OkHttp，复用加密 CAS 会话） */
+    val dhu = DhuRepository(appContext, settings)
+    val repository = ScheduleRepository(appContext, settings, cache, changes, dhu) { Python.getInstance() }
     val xuexitong = XuexitongRepository(appContext)
     /** 教务考试 / 成绩（复用落盘会话，不要求每次输验证码） */
     val urp = UrpRepository(appContext, settings)

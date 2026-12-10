@@ -767,6 +767,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // 手动同步遇到验证码：清掉 busy 标记，由登录页处理输入
             ScheduleRepository.SyncOutcome.NeedsCaptcha ->
                 _state.update { it.copy(syncing = false, syncMessage = "教务系统要求验证码，请重新登录") }
+            // 东华 CAS 会话失效时先释放同步状态并提示重登，完整登录弹窗由后续任务接入
+            ScheduleRepository.SyncOutcome.NeedsWebLogin ->
+                _state.update { it.copy(syncing = false, syncMessage = "东华教务会话已过期，请重新登录") }
         }
         return outcome
     }

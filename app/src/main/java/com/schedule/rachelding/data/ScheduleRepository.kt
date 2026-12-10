@@ -3,16 +3,20 @@ package com.schedule.rachelding.data
 import android.content.Context
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import com.schedule.rachelding.data.dhu.DhuRepository
+import com.schedule.rachelding.data.dhu.DhuResult
 import com.schedule.rachelding.data.local.CourseChangeStore
 import com.schedule.rachelding.data.local.Crypto
 import com.schedule.rachelding.data.local.ScheduleCache
 import com.schedule.rachelding.data.local.SettingsStore
+import com.schedule.rachelding.data.local.isDhuBaseUrl
 import com.schedule.rachelding.data.model.ChangeType
 import com.schedule.rachelding.data.model.CourseChange
 import com.schedule.rachelding.data.model.CachedSchedule
 import com.schedule.rachelding.data.model.CourseBlock
 import com.schedule.rachelding.data.model.StudentInfo
 import com.schedule.rachelding.data.model.mergeContiguousCourses
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -31,6 +35,8 @@ class ScheduleRepository(
     private val settings: SettingsStore,
     private val cache: ScheduleCache,
     private val changes: CourseChangeStore,
+    /** 东华大学教务仓库（纯 OkHttp，无需 Python 运行时） */
+    private val dhu: DhuRepository? = null,
     /** 惰性取 Python 实例：容器构造时 Chaquopy 可能还没 start */
     private val pyProvider: () -> Python = { Python.getInstance() },
 ) {
@@ -45,6 +51,8 @@ class ScheduleRepository(
         data class Failure(val message: String) : SyncOutcome
         /** 教务系统需要验证码：UI 取图并让用户输入后带 captcha 重试 */
         data object NeedsCaptcha : SyncOutcome
+        /** 东华等 CAS 教务会话失效或尚未登录，需要拉起应用内 WebView 重新认证 */
+        data object NeedsWebLogin : SyncOutcome
     }
 
     /**
@@ -57,6 +65,10 @@ class ScheduleRepository(
         onLog: (String) -> Unit = {},
     ): SyncOutcome = withContext(Dispatchers.IO) {
         val s = settings.first()
+        // 东华教务依赖 WebView CAS Cookie 且不存本地密码也不启动 Python，必须在账号/密码/Python 校验前分流
+        if (isDhuBaseUrl(s.baseUrl)) {
+            return@withContext syncDhu(requested, s.baseUrl, onLog)
+        }
         if (s.account.isBlank()) return@withContext SyncOutcome.Failure("尚未绑定账号")
         val password = runCatching { Crypto.decrypt(s.passwordEnc) }.getOrNull()
             ?: return@withContext SyncOutcome.Failure("本地密码解密失败，请重新登录")
@@ -149,6 +161,52 @@ class ScheduleRepository(
             }
         }
         SyncOutcome.Failure(lastError.ifBlank { "同步失败，请稍后重试" })
+    }
+
+    /**
+     * 东华大学同步流程：纯 OkHttp 复用加密 CAS 会话，不依赖 Chaquopy Python。
+     */
+    private suspend fun syncDhu(
+        requested: TermSpec?,
+        baseUrl: String,
+        onLog: (String) -> Unit,
+    ): SyncOutcome {
+        return try {
+            val repo = dhu ?: DhuRepository(context, settings)
+            when (val result = repo.fetchSchedule(requested, onLog)) {
+                is DhuResult.NeedsLogin -> SyncOutcome.NeedsWebLogin
+                is DhuResult.Error -> SyncOutcome.Failure(result.message)
+                is DhuResult.Ok -> {
+                    val schedule = result.data.schedule.copy(baseUrl = baseUrl)
+                    if (schedule.courses.isEmpty()) {
+                        return SyncOutcome.Failure("该学期暂无课表数据，已保留上次成功获取的课程")
+                    }
+                    onLog("检测课程异动并写入缓存…")
+                    val now = System.currentTimeMillis()
+                    val target = TermSpec(schedule.xnm, schedule.term)
+                    val oldCached = cache.load(target)
+                    val detected = if (oldCached != null &&
+                        oldCached.xnm == schedule.xnm && oldCached.term == schedule.term &&
+                        oldCached.courses.isNotEmpty()
+                    ) {
+                        diffSchedule(oldCached, schedule, now)
+                    } else {
+                        emptyList()
+                    }
+                    val isLatest = cache.save(schedule)
+                    if (isLatest) {
+                        changes.save(detected)
+                        settings.setLastSync(schedule.xnm, schedule.term, now)
+                    }
+                    onLog("完成：共 ${schedule.courses.size} 门课程")
+                    SyncOutcome.Success(schedule)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            SyncOutcome.Failure(e.message ?: e.javaClass.simpleName)
+        }
     }
 
     /**
