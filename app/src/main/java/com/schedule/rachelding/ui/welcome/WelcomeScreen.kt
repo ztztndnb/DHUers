@@ -143,8 +143,14 @@ fun WelcomeScreen(mainModel: MainViewModel) {
                             },
                             subtitle = when (page) {
                                 "xuexitong" -> "登录后自动汇总作业、签到与课程公告，课表页会显示通知卡片。"
-                                else -> if (current == WelcomeStep.READY && !main.loggedIn)
-                                    "偏好已保存，接下来登录教务账户即可查看课程。" else current.subtitle
+                                else -> when {
+                                    current == WelcomeStep.TEACHING &&
+                                        com.schedule.rachelding.data.local.isDhuBaseUrl(main.settings.baseUrl) ->
+                                        "通过东华大学统一身份认证（CAS）登录，导入本学期课表。"
+                                    current == WelcomeStep.READY && !main.loggedIn ->
+                                        "偏好已保存，接下来登录教务账户即可查看课程。"
+                                    else -> current.subtitle
+                                }
                             },
                             isService = page == "xuexitong",
                         ) {
@@ -178,18 +184,27 @@ fun WelcomeScreen(mainModel: MainViewModel) {
                                             SettingsItem("上课时间", CdsIcons.Schedule,
                                                 "查看并调整每一节课的时间") { editor = "periods" }
                                         }
-                                        if (main.settings.passwordEnc.isBlank())
+                                        val isDhu = com.schedule.rachelding.data.local.isDhuBaseUrl(main.settings.baseUrl)
+                                        if (isDhu) {
+                                            SettingsHint("东华大学通过统一身份认证（CAS）登录，课表在登录后导入并保存在本机。")
+                                        } else if (main.settings.passwordEnc.isBlank()) {
                                             SettingsHint("教务登录需要验证码，课表在登录时导入一次即可。")
+                                        }
                                     }
                                     WelcomeStep.READY -> {
+                                        val isDhu = com.schedule.rachelding.data.local.isDhuBaseUrl(main.settings.baseUrl)
                                         ReadyMark()
                                         SettingsSection("账户连接") {
-                                            SetupStatus("教务账户", if (main.loggedIn) "已保存" else "稍后登录", main.loggedIn)
+                                            SetupStatus(
+                                                "教务账户",
+                                                if (main.loggedIn) (if (isDhu) "已登录" else "已保存") else "稍后登录",
+                                                main.loggedIn,
+                                            )
                                             SetupStatus("学习通账户", if (xuexitong.loggedIn) "已登录" else "稍后登录", xuexitong.loggedIn && !xuexitong.sessionExpired)
                                         }
                                         SettingsSection("课表偏好") {
                                             SettingsValue("显示周末", if (main.settings.showWeekend) "开启" else "关闭", InkMid)
-                                            SettingsValue("课表来源", "URP 教务系统", InkMid)
+                                            SettingsValue("课表来源", com.schedule.rachelding.data.local.schoolSourceLabel(main.settings.baseUrl), InkMid)
                                             SettingsValue("学期周数", "${main.settings.termWeeks} 周", InkMid)
                                         }
                                         SettingsHint("学习通通知可在课程页卡片中查看；教务课表在登录后导入一次。")

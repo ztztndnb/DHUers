@@ -68,7 +68,14 @@ class FileDhuSessionStore(context: Context) : DhuSessionStorage {
         try {
             file.parentFile?.mkdirs()
             val plain = json.encodeToString(DhuSession.serializer(), session)
-            file.writeText(Crypto.encrypt(plain))
+            val cipher = Crypto.encrypt(plain)
+            // 先写临时文件再原子替换，避免写盘中途异常破坏已有加密会话
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            tmp.writeText(cipher)
+            if (!tmp.renameTo(file)) {
+                file.writeText(cipher)
+                tmp.delete()
+            }
             // 仅在密文成功落盘后更新内存快照，防止写盘失败污染运行态缓存
             cached = session
             loadedFromDisk = true

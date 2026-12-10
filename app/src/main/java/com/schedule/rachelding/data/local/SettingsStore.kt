@@ -48,6 +48,19 @@ fun isDhuBaseUrl(url: String): Boolean {
     return host == "dhu.edu.cn" || host.endsWith(".dhu.edu.cn")
 }
 
+/** 判断教务地址是否属于梧州职业学院（金智/青果）教务系统。 */
+fun isWzzyBaseUrl(url: String): Boolean {
+    val trimmed = url.trim()
+    return trimmed.contains("wzzy", ignoreCase = true) || trimmed.contains("222.217.195.24")
+}
+
+/** 面向欢迎页与设置页的教务来源展示名称。 */
+fun schoolSourceLabel(baseUrl: String): String = when {
+    isDhuBaseUrl(baseUrl) -> "东华大学本科教务"
+    isWzzyBaseUrl(baseUrl) -> "梧州职业学院教务（金智）"
+    else -> "URP 教务系统"
+}
+
 /**
  * 登录页可选的学校预设。
  *

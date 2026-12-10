@@ -5,7 +5,9 @@ import com.schedule.rachelding.data.local.DEFAULT_BASE_URL
 import com.schedule.rachelding.data.local.DHU_BASE_URL
 import com.schedule.rachelding.data.local.SCHOOL_PRESETS
 import com.schedule.rachelding.data.local.URP_BASE_URL
+import com.schedule.rachelding.data.local.WZZY_BASE_URL
 import com.schedule.rachelding.data.local.isDhuBaseUrl
+import com.schedule.rachelding.data.local.schoolSourceLabel
 import com.schedule.rachelding.data.model.dhuDefaultPeriodTimes
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -77,5 +79,13 @@ class DhuPresetAndPeriodsTest {
         )
         assertEquals(13, AppSettings(baseUrl = DHU_BASE_URL, periodTimesJson = serialized13).periodTimes().size)
         assertEquals(10, AppSettings(baseUrl = URP_BASE_URL, periodTimesJson = serialized13).periodTimes().size)
+    }
+
+    @Test
+    fun schoolSourceLabelMatchesSchoolBackend() {
+        assertEquals("东华大学本科教务", schoolSourceLabel(DHU_BASE_URL))
+        assertEquals("东华大学本科教务", schoolSourceLabel("https://jwgl.dhu.edu.cn/dhu/studenthome.jsp"))
+        assertEquals("梧州职业学院教务（金智）", schoolSourceLabel(WZZY_BASE_URL))
+        assertEquals("URP 教务系统", schoolSourceLabel(URP_BASE_URL))
     }
 }

@@ -180,12 +180,16 @@ fun DhuCasLoginSheet(
     var errorText by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(false) }
 
-    // 覆盖层关闭时主动停止加载并销毁 WebView，防止持有 Activity 上下文导致内存泄漏
+    // 覆盖层关闭时主动解绑父容器、停止加载并销毁 WebView，防止持有 Activity 上下文导致内存泄漏
     DisposableEffect(Unit) {
         onDispose {
-            webViewRef?.stopLoading()
-            webViewRef?.destroy()
+            val wv = webViewRef
             webViewRef = null
+            if (wv != null) {
+                (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+                wv.stopLoading()
+                wv.destroy()
+            }
         }
     }
 
