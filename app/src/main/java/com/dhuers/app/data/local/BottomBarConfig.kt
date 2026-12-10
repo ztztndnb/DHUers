@@ -102,7 +102,8 @@ data class BottomBarConfig(
                 if (id !in vis) vis += id
             }
         }
-        val hidFinal = DEFAULT_VISIBLE.filter { it !in vis } + hid.filter { it !in vis }
+        // 保留用户在候选区排好的顺序，再补齐缺漏的默认项
+        val hidFinal = hid.filter { it !in vis } + DEFAULT_VISIBLE.filter { it !in vis }
         return BottomBarConfig(vis, hidFinal.distinct(), schema)
     }
 

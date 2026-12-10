@@ -57,10 +57,10 @@ internal fun ProfileEditors(editor: String?, settings: AppSettings, start: Local
                 Text("底栏排序与显示", fontSize = CdsType.titleLg, fontWeight = FontWeight.Bold, color = InkDark)
                 Spacer(Modifier.height(CdsSpace.xs))
                 Text(
-                    "长按拖动调整顺序，把入口拖出底栏即可隐藏",
+                    "拖动调整顺序，拖入候选区即可隐藏",
                     fontSize = CdsType.bodySm, color = InkGray,
                 )
-                Spacer(Modifier.height(CdsSpace.lg))
+                Spacer(Modifier.height(CdsSpace.hairline))
                 BottomBarEditor(
                     config = cfg,
                     onChange = { model.updateBottomBar(it) },
