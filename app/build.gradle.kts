@@ -87,6 +87,14 @@ android {
     }
 }
 
+// 上游 youwu 遗留的 com.fengkao.timetable.* 单测引用了重构后已删除的模块，
+// 排除该旧包以保证 com.schedule.rachelding.* 的 JUnit 单测可正常编译执行。
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    if (name.contains("UnitTest")) {
+        exclude("**/com/fengkao/timetable/**")
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
