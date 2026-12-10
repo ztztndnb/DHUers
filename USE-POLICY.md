@@ -1,5 +1,7 @@
 # 使用政策（Use Policy）
 
+> 说明：DHUers 基于 SchedR（RachelDing）个人非商业修改而来。应原作者使用政策要求，以下完整保留原项目使用政策原文。
+
 本文件说明 SchedR 的允许用途与禁止用途。它与 [`LICENSE`](./LICENSE) 一并生效。
 
 ## 允许

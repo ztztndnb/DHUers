@@ -1,6 +1,6 @@
 # 第三方组件与许可
 
-SchedR 本身采用 MIT 协议，见 LICENSE。以下第三方组件仍遵循各自许可证。
+DHUers 基于 SchedR（RachelDing）与 f3ngka0/youwu 修改而来，沿用 MIT 协议（见 LICENSE）及 USE-POLICY.md。以下第三方组件仍遵循各自许可证。
 
 本机主要依赖：
 - AndroidX / Jetpack Compose / DataStore / WorkManager：Apache-2.0
