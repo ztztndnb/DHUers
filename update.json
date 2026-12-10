@@ -1,7 +1,7 @@
 {
-  "version": "1.0.0",
-  "title": "DHUers 1.0.0",
-  "notes": "- 适配东华大学本科教务系统（CAS 统一身份认证、默认 13 节作息）\n- 支持东华全学期成绩查询、官方 5.0 线性绩点统计与本科考场查询\n- 独立应用名 DHUers 与独立包名 com.dhuers.app，可与原版 SchedR 并存\n- 东华大学模式下自动隐藏不适用的电费、座位预约与调课通知快捷入口",
-  "url": "https://github.com/ztztndnb/DHUers/releases/download/v1.0.0/DHUers-1.0.0-release.apk",
+  "version": "1.0.1",
+  "title": "DHUers 1.0.1",
+  "notes": "优化了一些功能",
+  "url": "https://github.com/ztztndnb/DHUers/releases/download/v1.0.1/DHUers-1.0.1-release.apk",
   "page": "https://github.com/ztztndnb/DHUers/releases"
 }
