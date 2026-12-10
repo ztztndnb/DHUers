@@ -243,8 +243,6 @@ internal fun androidx.compose.foundation.layout.ColumnScope.UJingWaterSection(
     }
 
     Spacer(Modifier.height(CdsSpace.md))
-    UJingHint("启动后直接接水即可，无需在设备上刷卡，也无需选择水温。")
-    Spacer(Modifier.height(CdsSpace.sm))
     UJingOrdersEntry(UJingTab.Water) { model.openOrders(UJingTab.Water) }
     UJingMessage(s.message)
 }

@@ -108,8 +108,10 @@ internal fun UJingOrdersScreen(s: UJingUiState, model: UJingViewModel) {
             )
         }
 
-        // ── 四栏切换
-        UJingOrderTabs(s.ordersTab, model::switchOrdersTab)
+        // ── 四栏切换（仅饮水模式下隐藏 tab 栏，保留洗浴/吹风/洗衣订单功能）
+        if (!UJING_WATER_ONLY) {
+            UJingOrderTabs(s.ordersTab, model::switchOrdersTab)
+        }
 
         // ── 列表
         Box(Modifier.fillMaxWidth().weight(1f)) {

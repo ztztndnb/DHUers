@@ -73,6 +73,12 @@ internal val UJingInk: Color get() = com.dhuers.app.ui.theme.cds.CdsBrand.ink
 internal val UJingFill: Color get() = com.dhuers.app.ui.theme.cds.CdsBrand.fill
 internal val UJingSoft: Color get() = com.dhuers.app.ui.theme.cds.CdsBrand.soft
 
+/**
+ * 仅展示「饮水」入口并隐藏 U净 内部 tab 栏。
+ * 洗浴、吹风、洗衣的页面与逻辑均保留，设为 false 即可恢复全部入口。
+ */
+internal val UJING_WATER_ONLY: Boolean = true
+
 @Composable
 fun UJingScreen(model: UJingViewModel) {
     val s by model.state.collectAsStateWithLifecycle()
@@ -93,7 +99,7 @@ fun UJingScreen(model: UJingViewModel) {
             com.dhuers.app.ui.scan.ScanContract.Request(
                 title = "扫设备码",
                 hint = "对准设备的二维码",
-                subHint = "饮水 / 吹风 / 洗衣 通用",
+                subHint = if (UJING_WATER_ONLY) "对准饮水机上的二维码" else "饮水 / 吹风 / 洗衣 通用",
             )
         )
     }
@@ -121,8 +127,10 @@ fun UJingScreen(model: UJingViewModel) {
             onRecharge = model::openRecharge,
             onRefreshBalance = { model.refreshBalance(showSpinner = true) },
         )
-        // ── 四栏菜单
-        UJingTabs(s.tab, model::selectTab)
+        // ── 四栏菜单（仅饮水模式下隐藏 tab 栏，但保留全部功能实现）
+        if (!UJING_WATER_ONLY) {
+            UJingTabs(s.tab, model::selectTab)
+        }
         // ── 内容
         Column(
             Modifier
@@ -132,7 +140,8 @@ fun UJingScreen(model: UJingViewModel) {
                 .padding(horizontal = CdsSpace.lg),
         ) {
             Spacer(Modifier.height(CdsSpace.md))
-            when (s.tab) {
+            val activeTab = if (UJING_WATER_ONLY) UJingTab.Water else s.tab
+            when (activeTab) {
                 UJingTab.Water -> UJingWaterSection(s, model)
                 UJingTab.Shower -> UJingShowerSection(s, model)
                 UJingTab.Dryer -> UJingDryerSection(s, model)
