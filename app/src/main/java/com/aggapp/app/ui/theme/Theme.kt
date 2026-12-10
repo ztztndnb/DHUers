@@ -6,13 +6,13 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.schedule.rachelding.ui.theme.cds.CdsBrand
-import com.schedule.rachelding.ui.theme.cds.CdsRadius
-import com.schedule.rachelding.ui.theme.cds.CdsFill
-import com.schedule.rachelding.ui.theme.cds.CdsOn
-import com.schedule.rachelding.ui.theme.cds.CdsRole
-import com.schedule.rachelding.ui.theme.cds.CdsSurface
-import com.schedule.rachelding.ui.theme.cds.CdsText
+import com.dhuers.app.ui.theme.cds.CdsBrand
+import com.dhuers.app.ui.theme.cds.CdsRadius
+import com.dhuers.app.ui.theme.cds.CdsFill
+import com.dhuers.app.ui.theme.cds.CdsOn
+import com.dhuers.app.ui.theme.cds.CdsRole
+import com.dhuers.app.ui.theme.cds.CdsSurface
+import com.dhuers.app.ui.theme.cds.CdsText
 
 /**
  * 配色整体交给 CDS：颜色令牌是动态 get()，明暗自动翻转，

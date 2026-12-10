@@ -1,6 +1,6 @@
 # DHUers 开发与贡献指南（AGENTS.md）
 
-> 版本：`v1.0.0`（`appVersionCode=10000`）| `applicationId`：`com.dhuers.app` | `namespace`：`com.schedule.rachelding`
+> 版本：`v1.0.0`（`appVersionCode=10000`）| `applicationId` / `namespace`：`com.dhuers.app`
 > 本文档整合原 `BUILD.md`、`CONTRIBUTING.md` 与 `DEVELOPMENT.md`，面向开发者与 AI 编码代理；若与实现有出入，以源码为准。
 
 ---
@@ -43,7 +43,7 @@ DHUers 基于 [SchedR](https://github.com/Alansmaolt/SchedR)（RachelDing）与 
 
 ```text
 app/src/main/java/
-├─ com/schedule/rachelding/          # 主应用（namespace 固定为 com.schedule.rachelding）
+├─ com/dhuers/app/                   # 主应用（applicationId 与 namespace 统一为 com.dhuers.app）
 │  ├─ MainActivity.kt / TimetableApp.kt  # 单 Activity 入口（AppRoot）、AppContainer 手动依赖容器
 │  ├─ data/
 │  │  ├─ dhu/                        # 东华大学纯 Kotlin 教务模块（课表/成绩/考场解析、OkHttp 仓库、AES-GCM 会话存储）
@@ -71,7 +71,7 @@ app/src/main/java/
 │  ├─ core/{model,network,storage,webview}
 │  └─ platform/{api,jd,pdd,ryll,sf,taobao}
 app/src/main/python/                 # Chaquopy 内嵌 Python（URP / 金智桥接、OCR）
-app/src/test/java/com/schedule/rachelding/  # JVM 单元测试（DHU 解析/仓库/Cookie、QuickApps 可见性等）
+app/src/test/java/com/dhuers/app/    # JVM 单元测试（DHU 解析/仓库/Cookie、QuickApps 可见性等）
 .github/workflows/build.yml          # GitHub Actions CI：单测、APK 构建、可选发 Release
 gradle.properties                    # 版本号（appVersionCode / appVersionName）与 Gradle 调参
 ```
@@ -97,7 +97,7 @@ Repository（DhuRepository / ScheduleRepository / UrpRepository / HomeworkReposi
 核心架构要点：
 
 - **单 Activity + 覆盖层**：主界面通过 `MainScaffold` 承载 tab；二级功能页及全局东华 CAS 登录覆盖层（托管在 `MainActivity.AppRoot`）统一采用 `EmilRoute` + `BackHandler`，不新建业务 Activity。
-- **独立 `applicationId` 与保留 `namespace`**：`applicationId = "com.dhuers.app"` 用于与原版 SchedR 共存安装，`namespace` 保留 `"com.schedule.rachelding"`。凡涉及 `ComponentName(pkg, cls)` 的地方（如 `WidgetClicks`、`IconStyleManager`），第一个参数用 `context.packageName`，组件类名前缀必须使用 `namespace`（`com.schedule.rachelding`）。
+- **独立包名与统一命名空间**：`applicationId`、`namespace` 与主应用 Kotlin 根包名均统一为 `com.dhuers.app`，可与原版 SchedR 共存安装；涉及 `ComponentName(pkg, cls)`（如 `WidgetClicks`、`IconStyleManager`）时，第一个参数用 `context.packageName`，组件类名前缀与 `namespace`（`com.dhuers.app`）保持一致。
 
 ---
 
@@ -241,9 +241,8 @@ appVersionName=1.0.0
 ### 10.2 常见踩坑备忘
 
 - **东华 CAS 登录后无法自动返回**：Tomcat 下发的 `JSESSIONID` 作用域为 `Path=/dhu`，只查根域名 `CookieManager.getCookie("https://jwgl.dhu.edu.cn")` 会读空；必须通过 `DhuCasLoginSheet.mergeCookieHeaders()` 合并读取 `/dhu/studenthome.jsp`、`/dhu/`、`/dhu` 与根路径。
-- **独立 `applicationId` 下小组件无法打开应用**：Manifest 中 `.LauncherDefault` / `.MainActivity` 的完整类名按 `namespace`（`com.schedule.rachelding`）展开，不能用 `context.packageName` 拼类名。
 - **WebView 内存泄漏**：销毁 `WebView` 前先从父 `ViewGroup` 移除再调用 `stopLoading()` 与 `destroy()`。
-- **本地全量测试遇上游失效旧包**：`app/build.gradle.kts` 已在 `UnitTest` 的 `KotlinCompile` 任务中排除历史 `com/fengkao/timetable/**` 包，新增测试请放在 `com.schedule.rachelding.*` 下。
+- **本地全量测试遇上游失效旧包**：`app/build.gradle.kts` 已在 `UnitTest` 的 `KotlinCompile` 任务中排除历史 `com/fengkao/timetable/**` 包，新增测试请放在 `com.dhuers.app.*` 下。
 - **本机缺 Python 3.12**：`assembleDebug`/`assembleRelease` 阶段 Chaquopy 可能报 `.pyc` 警告或失败，可用 `:app:testDebugUnitTest` 与 `:app:compileReleaseKotlin` 做快速校验。
 
 ---

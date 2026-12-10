@@ -30,11 +30,11 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.schedule.rachelding.ui.theme.cds.CdsBrand
-import com.schedule.rachelding.ui.theme.cds.CdsBorder
-import com.schedule.rachelding.ui.theme.cds.CdsFill
-import com.schedule.rachelding.ui.theme.cds.CdsRadius
-import com.schedule.rachelding.ui.theme.cds.CdsText
+import com.dhuers.app.ui.theme.cds.CdsBrand
+import com.dhuers.app.ui.theme.cds.CdsBorder
+import com.dhuers.app.ui.theme.cds.CdsFill
+import com.dhuers.app.ui.theme.cds.CdsRadius
+import com.dhuers.app.ui.theme.cds.CdsText
 
 /**
  * 快递模块里的按钮 —— 与 SchedR 的 CDS 按钮同一套外观。

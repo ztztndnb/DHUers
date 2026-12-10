@@ -208,7 +208,7 @@
             android:name=".notify.ClassReminderReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.schedule.rachelding.CLASS_REMIND" />
+                <action android:name="com.dhuers.app.CLASS_REMIND" />
             </intent-filter>
         </receiver>
 
@@ -217,7 +217,7 @@
             android:name=".notify.NoteReminderReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.schedule.rachelding.NOTE_REMINDER_TICK" />
+                <action android:name="com.dhuers.app.NOTE_REMINDER_TICK" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
@@ -286,7 +286,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.appwidget.action.APPWIDGET_OPTIONS_CHANGED" />
-                <action android:name="com.schedule.rachelding.widget.ALARM_TICK" />
+                <action android:name="com.dhuers.app.widget.ALARM_TICK" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.DATE_CHANGED" />
@@ -305,7 +305,7 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="android.appwidget.action.APPWIDGET_OPTIONS_CHANGED" />
-                <action android:name="com.schedule.rachelding.widget.ALARM_TICK" />
+                <action android:name="com.dhuers.app.widget.ALARM_TICK" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.DATE_CHANGED" />
@@ -324,7 +324,7 @@
             android:name=".notify.ClassAlarmReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.schedule.rachelding.CLASS_ALARM_FIRE" />
+                <action android:name="com.dhuers.app.CLASS_ALARM_FIRE" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />

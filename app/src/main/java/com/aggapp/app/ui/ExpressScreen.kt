@@ -131,7 +131,7 @@ fun ExpressScreen(
                     Icon(
                         Icons.Filled.Refresh,
                         "刷新",
-                        tint = com.schedule.rachelding.ui.theme.cds.CdsText.secondary,
+                        tint = com.dhuers.app.ui.theme.cds.CdsText.secondary,
                     )
                 }
             }

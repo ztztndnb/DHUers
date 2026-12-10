@@ -66,8 +66,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aggapp.app.ui.theme.Brand
-import com.schedule.rachelding.ui.common.emilEnter
-import com.schedule.rachelding.ui.common.rememberEmilEnter
+import com.dhuers.app.ui.common.emilEnter
+import com.dhuers.app.ui.common.rememberEmilEnter
 import com.aggapp.core.model.Platform
 
 /** 从 Compose Context 找到宿主 Activity（全屏亮码改横屏/亮度用） */
@@ -123,7 +123,7 @@ fun IdCodeScreen(vm: MainViewModel) {
                     Icon(
                         Icons.Filled.Refresh,
                         "刷新",
-                        tint = com.schedule.rachelding.ui.theme.cds.CdsText.secondary,
+                        tint = com.dhuers.app.ui.theme.cds.CdsText.secondary,
                     )
                 }
             }
@@ -265,7 +265,7 @@ fun IdCodeScreen(vm: MainViewModel) {
                                         Modifier
                                             .height(28.dp)
                                             .background(
-                                                com.schedule.rachelding.ui.theme.cds.CdsSurface.s1,
+                                                com.dhuers.app.ui.theme.cds.CdsSurface.s1,
                                                 RoundedCornerShape(50),
                                             )
                                             .padding(horizontal = 12.dp),
@@ -275,7 +275,7 @@ fun IdCodeScreen(vm: MainViewModel) {
                                             "单击刷新 · 双击全屏",
                                             fontSize = 12.sp,
                                             maxLines = 1,
-                                            color = com.schedule.rachelding.ui.theme.cds.CdsText.secondary,
+                                            color = com.dhuers.app.ui.theme.cds.CdsText.secondary,
                                         )
                                     }
                                 }
@@ -299,20 +299,20 @@ fun IdCodeScreen(vm: MainViewModel) {
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.emilEnter(rememberEmilEnter(2, "actions")),
                         ) {
-                            com.schedule.rachelding.ui.theme.cds.CdsButton(
+                            com.dhuers.app.ui.theme.cds.CdsButton(
                                 text = "全屏亮码",
                                 onClick = { fullscreen = true },
                                 icon = Icons.Outlined.Fullscreen,
-                                size = com.schedule.rachelding.ui.theme.cds.CdsButtonSize.LG,
-                                variant = com.schedule.rachelding.ui.theme.cds.CdsButtonVariant.Primary,
+                                size = com.dhuers.app.ui.theme.cds.CdsButtonSize.LG,
+                                variant = com.dhuers.app.ui.theme.cds.CdsButtonVariant.Primary,
                                 modifier = Modifier.weight(1f),
                             )
-                            com.schedule.rachelding.ui.theme.cds.CdsButton(
+                            com.dhuers.app.ui.theme.cds.CdsButton(
                                 text = "全部平台码",
                                 onClick = { showAllCodes = true },
                                 icon = Icons.Filled.GridView,
-                                size = com.schedule.rachelding.ui.theme.cds.CdsButtonSize.LG,
-                                variant = com.schedule.rachelding.ui.theme.cds.CdsButtonVariant.Secondary,
+                                size = com.dhuers.app.ui.theme.cds.CdsButtonSize.LG,
+                                variant = com.dhuers.app.ui.theme.cds.CdsButtonVariant.Secondary,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -482,7 +482,7 @@ private fun CountdownBadge(vm: MainViewModel) {
         Box(
             Modifier
                 .height(28.dp)
-                .background(com.schedule.rachelding.ui.theme.cds.CdsSurface.s1, RoundedCornerShape(50))
+                .background(com.dhuers.app.ui.theme.cds.CdsSurface.s1, RoundedCornerShape(50))
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -490,7 +490,7 @@ private fun CountdownBadge(vm: MainViewModel) {
                 "服务端对齐刷新 ${it / 60}:${(it % 60).toString().padStart(2, '0')}",
                 fontSize = 12.sp,
                 maxLines = 1,
-                color = com.schedule.rachelding.ui.theme.cds.CdsText.secondary,
+                color = com.dhuers.app.ui.theme.cds.CdsText.secondary,
             )
         }
     }

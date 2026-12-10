@@ -2,9 +2,9 @@ package com.aggapp.app.ui.theme
 
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import com.schedule.rachelding.ui.theme.cds.CdsBrand
-import com.schedule.rachelding.ui.theme.cds.CdsFill
-import com.schedule.rachelding.ui.theme.cds.CdsRole
+import com.dhuers.app.ui.theme.cds.CdsBrand
+import com.dhuers.app.ui.theme.cds.CdsFill
+import com.dhuers.app.ui.theme.cds.CdsRole
 
 /**
  * 品牌令牌 —— 已并入 SchedR 的 CDS 体系。

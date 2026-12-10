@@ -30,7 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
-import com.schedule.rachelding.R
+import com.dhuers.app.R
 import com.aggapp.platform.api.AppLog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -110,7 +110,7 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                     val accent = com.aggapp.app.ui.theme.Brand.PlatformColor[p]
                         ?: MaterialTheme.colorScheme.primary
                     val cardShape = androidx.compose.foundation.shape.RoundedCornerShape(
-                        com.schedule.rachelding.ui.theme.cds.CdsRadius.panel,
+                        com.dhuers.app.ui.theme.cds.CdsRadius.panel,
                     )
                     Card(
                         onClick = { expanded = p },
@@ -118,17 +118,17 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                         shape = cardShape,
                         colors = CardDefaults.cardColors(
                             containerColor = if (selected) {
-                                com.schedule.rachelding.ui.theme.cds.CdsBrand.soft
+                                com.dhuers.app.ui.theme.cds.CdsBrand.soft
                             } else {
-                                com.schedule.rachelding.ui.theme.cds.CdsSurface.s2
+                                com.dhuers.app.ui.theme.cds.CdsSurface.s2
                             },
                         ),
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp,
                             if (selected) {
-                                com.schedule.rachelding.ui.theme.cds.CdsBrand.border
+                                com.dhuers.app.ui.theme.cds.CdsBrand.border
                             } else {
-                                com.schedule.rachelding.ui.theme.cds.CdsBorder.hairline
+                                com.dhuers.app.ui.theme.cds.CdsBorder.hairline
                             },
                         ),
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -151,7 +151,7 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    color = com.schedule.rachelding.ui.theme.cds.CdsText.primary,
+                                    color = com.dhuers.app.ui.theme.cds.CdsText.primary,
                                 )
                             }
                             Spacer(Modifier.height(4.dp))
@@ -164,9 +164,9 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                                 },
                                 fontSize = 11.sp,
                                 color = when {
-                                    ls?.loggedIn == true -> com.schedule.rachelding.ui.theme.cds.CdsRole.success
-                                    ls?.needRelogin == true -> com.schedule.rachelding.ui.theme.cds.CdsRole.danger
-                                    else -> com.schedule.rachelding.ui.theme.cds.CdsText.muted
+                                    ls?.loggedIn == true -> com.dhuers.app.ui.theme.cds.CdsRole.success
+                                    ls?.needRelogin == true -> com.dhuers.app.ui.theme.cds.CdsRole.danger
+                                    else -> com.dhuers.app.ui.theme.cds.CdsText.muted
                                 },
                             )
                         }
@@ -185,14 +185,14 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                 if (checkingLogin) "正在检查…" else "重新检查所有登录态",
                 fontSize = 13.sp,
                 color = if (checkingLogin) {
-                    com.schedule.rachelding.ui.theme.cds.CdsText.muted
+                    com.dhuers.app.ui.theme.cds.CdsText.muted
                 } else {
-                    com.schedule.rachelding.ui.theme.cds.CdsFill.accent
+                    com.dhuers.app.ui.theme.cds.CdsFill.accent
                 },
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(com.schedule.rachelding.ui.theme.cds.CdsRadius.md))
+                    .clip(RoundedCornerShape(com.dhuers.app.ui.theme.cds.CdsRadius.md))
                     .clickable(enabled = !checkingLogin) {
                         checkingLogin = true
                         vm.refreshLoginStates(force = true)
@@ -206,14 +206,14 @@ fun MineScreen(vm: MineViewModel = androidx.lifecycle.viewmodel.compose.viewMode
                     Card(
                         Modifier.fillMaxWidth(),
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(
-                            com.schedule.rachelding.ui.theme.cds.CdsRadius.panel,
+                            com.dhuers.app.ui.theme.cds.CdsRadius.panel,
                         ),
                         colors = CardDefaults.cardColors(
-                            containerColor = com.schedule.rachelding.ui.theme.cds.CdsSurface.s2,
+                            containerColor = com.dhuers.app.ui.theme.cds.CdsSurface.s2,
                         ),
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp,
-                            com.schedule.rachelding.ui.theme.cds.CdsBorder.hairline,
+                            com.dhuers.app.ui.theme.cds.CdsBorder.hairline,
                         ),
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     ) {
@@ -265,14 +265,14 @@ enabled = !state.busy,
                     Card(
                         Modifier.fillMaxWidth(),
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(
-                            com.schedule.rachelding.ui.theme.cds.CdsRadius.panel,
+                            com.dhuers.app.ui.theme.cds.CdsRadius.panel,
                         ),
                         colors = CardDefaults.cardColors(
-                            containerColor = com.schedule.rachelding.ui.theme.cds.CdsSurface.s2,
+                            containerColor = com.dhuers.app.ui.theme.cds.CdsSurface.s2,
                         ),
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp,
-                            com.schedule.rachelding.ui.theme.cds.CdsBorder.hairline,
+                            com.dhuers.app.ui.theme.cds.CdsBorder.hairline,
                         ),
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     ) {
@@ -364,14 +364,14 @@ enabled = !state.busy,
                     Card(
                         Modifier.fillMaxWidth(),
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(
-                            com.schedule.rachelding.ui.theme.cds.CdsRadius.panel,
+                            com.dhuers.app.ui.theme.cds.CdsRadius.panel,
                         ),
                         colors = CardDefaults.cardColors(
-                            containerColor = com.schedule.rachelding.ui.theme.cds.CdsSurface.s2,
+                            containerColor = com.dhuers.app.ui.theme.cds.CdsSurface.s2,
                         ),
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp,
-                            com.schedule.rachelding.ui.theme.cds.CdsBorder.hairline,
+                            com.dhuers.app.ui.theme.cds.CdsBorder.hairline,
                         ),
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     ) {
@@ -456,14 +456,14 @@ enabled = !state.busy,
                     Card(
                         Modifier.fillMaxWidth(),
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(
-                            com.schedule.rachelding.ui.theme.cds.CdsRadius.panel,
+                            com.dhuers.app.ui.theme.cds.CdsRadius.panel,
                         ),
                         colors = CardDefaults.cardColors(
-                            containerColor = com.schedule.rachelding.ui.theme.cds.CdsSurface.s2,
+                            containerColor = com.dhuers.app.ui.theme.cds.CdsSurface.s2,
                         ),
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp,
-                            com.schedule.rachelding.ui.theme.cds.CdsBorder.hairline,
+                            com.dhuers.app.ui.theme.cds.CdsBorder.hairline,
                         ),
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     ) {
@@ -490,14 +490,14 @@ enabled = !state.busy,
                     Card(
                         Modifier.fillMaxWidth(),
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(
-                            com.schedule.rachelding.ui.theme.cds.CdsRadius.panel,
+                            com.dhuers.app.ui.theme.cds.CdsRadius.panel,
                         ),
                         colors = CardDefaults.cardColors(
-                            containerColor = com.schedule.rachelding.ui.theme.cds.CdsSurface.s2,
+                            containerColor = com.dhuers.app.ui.theme.cds.CdsSurface.s2,
                         ),
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp,
-                            com.schedule.rachelding.ui.theme.cds.CdsBorder.hairline,
+                            com.dhuers.app.ui.theme.cds.CdsBorder.hairline,
                         ),
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     ) {
@@ -655,14 +655,14 @@ enabled = !state.busy,
             Card(
                 Modifier.fillMaxWidth(),
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(
-                    com.schedule.rachelding.ui.theme.cds.CdsRadius.panel,
+                    com.dhuers.app.ui.theme.cds.CdsRadius.panel,
                 ),
                 colors = CardDefaults.cardColors(
-                    containerColor = com.schedule.rachelding.ui.theme.cds.CdsSurface.s2,
+                    containerColor = com.dhuers.app.ui.theme.cds.CdsSurface.s2,
                 ),
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
-                    com.schedule.rachelding.ui.theme.cds.CdsBorder.hairline,
+                    com.dhuers.app.ui.theme.cds.CdsBorder.hairline,
                 ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             ) {
@@ -677,7 +677,7 @@ enabled = !state.busy,
                             Text(
                                 "每 60 分钟检查一次，只有出现新取件码才通知；夜间不打扰",
                                 fontSize = 12.sp,
-                                color = com.schedule.rachelding.ui.theme.cds.CdsText.muted,
+                                color = com.dhuers.app.ui.theme.cds.CdsText.muted,
                             )
                         }
                         androidx.compose.material3.Switch(
@@ -694,7 +694,7 @@ enabled = !state.busy,
                             Text(
                                 "读取近 3 天短信里的取件码与驿站，仅存本机",
                                 fontSize = 12.sp,
-                                color = com.schedule.rachelding.ui.theme.cds.CdsText.muted,
+                                color = com.dhuers.app.ui.theme.cds.CdsText.muted,
                             )
                         }
                         androidx.compose.material3.Switch(

@@ -9,7 +9,7 @@ plugins {
 }
 
 android {
-    namespace = "com.schedule.rachelding"
+    namespace = "com.dhuers.app"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
 
@@ -88,7 +88,7 @@ android {
 }
 
 // 上游 youwu 遗留的 com.fengkao.timetable.* 单测引用了重构后已删除的模块，
-// 排除该旧包以保证 com.schedule.rachelding.* 的 JUnit 单测可正常编译执行。
+// 排除该旧包以保证 com.dhuers.app.* 的 JUnit 单测可正常编译执行。
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
     if (name.contains("UnitTest")) {
         exclude("**/com/fengkao/timetable/**")
@@ -204,8 +204,7 @@ tasks.matching { it.name.endsWith("PythonRequirements") }.configureEach {
 // 默认产物是 app-release.apk，分发时看不出是什么 App。
 // 这里统一重命名为 DHUers-<version>-<buildType>.apk。
 //
-// 独立 applicationId（com.dhuers.app）用于与原版 SchedR 并存安装，
-// 同时保留 namespace = "com.schedule.rachelding" 以稳定源码与 Manifest 组件类名。
+// 独立 applicationId 与 namespace 均统一为 com.dhuers.app，可与原版 SchedR 并存安装。
 //
 // 用 androidComponents.onVariants 而不是已废弃的 archivesBaseName：
 // AGP 8 起 archivesBaseName 不再影响 APK 输出名，只对 AAR 有效。

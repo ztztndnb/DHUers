@@ -35,10 +35,10 @@ import com.aggapp.app.ui.theme.AggTheme
 import com.aggapp.app.update.AppUpdateEffect
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.schedule.rachelding.ui.common.GlassTabBar
-import com.schedule.rachelding.ui.common.SyncSystemBarIcons
-import com.schedule.rachelding.ui.theme.cds.CdsSpace
-import com.schedule.rachelding.ui.theme.cds.CdsSurface
+import com.dhuers.app.ui.common.GlassTabBar
+import com.dhuers.app.ui.common.SyncSystemBarIcons
+import com.dhuers.app.ui.theme.cds.CdsSpace
+import com.dhuers.app.ui.theme.cds.CdsSurface
 
 /**
  * 快递模块的宿主。

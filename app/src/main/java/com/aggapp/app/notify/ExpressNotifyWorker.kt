@@ -17,7 +17,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.aggapp.app.di.AppGraph
-import com.schedule.rachelding.R
+import com.dhuers.app.R
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
@@ -137,7 +137,7 @@ class ExpressNotifyWorker(
 
     private fun tapIntent(ctx: Context, tag: String): PendingIntent {
         val intent = Intent().apply {
-            setClassName(ctx, "com.schedule.rachelding.MainActivity")
+            setClassName(ctx, "com.dhuers.app.MainActivity")
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("open_express", true)
             data = Uri.parse("schedr://express/" + tag)

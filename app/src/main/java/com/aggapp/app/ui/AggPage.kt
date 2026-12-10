@@ -17,11 +17,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.schedule.rachelding.ui.common.emilEnter
-import com.schedule.rachelding.ui.common.rememberEmilEnter
-import com.schedule.rachelding.ui.theme.cds.CdsSpace
-import com.schedule.rachelding.ui.theme.cds.CdsSurface
-import com.schedule.rachelding.ui.theme.cds.CdsText
+import com.dhuers.app.ui.common.emilEnter
+import com.dhuers.app.ui.common.rememberEmilEnter
+import com.dhuers.app.ui.theme.cds.CdsSpace
+import com.dhuers.app.ui.theme.cds.CdsSurface
+import com.dhuers.app.ui.theme.cds.CdsText
 
 /** 底部液态玻璃栏占位：三页内容都要让出这么高，否则最后一张卡会被挡住。 */
 val AggBottomInset = 104.dp
