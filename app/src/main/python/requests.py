@@ -135,7 +135,7 @@ class Session:
 
     def _request(self, method, url, headers=None, data=None, timeout=20,
                  allow_redirects=True):
-        merged = {"User-Agent": "Mozilla/5.0 (Linux; Android 14) SchedR/1.7.0"}
+        merged = {"User-Agent": "Mozilla/5.0 (Linux; Android 14) DHUers/1.0.0"}
         merged.update(self.headers or {})
         merged.update(headers or {})
 

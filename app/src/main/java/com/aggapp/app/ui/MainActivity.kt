@@ -45,7 +45,7 @@ import com.dhuers.app.ui.theme.cds.CdsSurface
  *
  * 现在两种进入方式都能用：
  *   · 独立 Activity（历史入口，保留）；
- *   · SchedR 主界面里的覆盖层（走 EmilRoute，动画与电费/座位一致）。
+ *   - DHUers 主界面里的覆盖层（走 EmilRoute，动画与其他二级页一致）。
  * 两边都是 [AggScaffold]，状态栏沉浸与反色也在这里统一。
  */
 class MainActivity : ComponentActivity() {

@@ -140,7 +140,7 @@ class ExpressNotifyWorker(
             setClassName(ctx, "com.dhuers.app.MainActivity")
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("open_express", true)
-            data = Uri.parse("schedr://express/" + tag)
+            data = Uri.parse("dhuers://express/" + tag)
         }
         return PendingIntent.getActivity(
             ctx,

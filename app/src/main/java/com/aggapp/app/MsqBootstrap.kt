@@ -6,7 +6,7 @@ import com.aggapp.app.di.AppGraph
 /**
  * 「码上取」模块的进程初始化。
  *
- * 原工程是独立 Application（@HiltAndroidApp）；并入 SchedR 后由 SchedR 的
+ * 原工程是独立 Application（@HiltAndroidApp）；并入 DHUers 后由 DHUers 的
  * TimetableApp.onCreate 调 [install]，只做日志下沉与依赖容器初始化。
  */
 object MsqBootstrap {

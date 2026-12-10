@@ -7,7 +7,7 @@ import com.dhuers.app.ui.theme.cds.CdsFill
 import com.dhuers.app.ui.theme.cds.CdsRole
 
 /**
- * 品牌令牌 —— 已并入 SchedR 的 CDS 体系。
+ * 品牌令牌 —— 已并入 DHUers 的 CDS 体系。
  *
  * 保留原有的成员名（Indigo / Violet / Amber / Blue / Cyan / Gradient），
  * 但取值全部指向 CDS：主色深蓝、accent 蓝、警示黄，明暗自动翻转。

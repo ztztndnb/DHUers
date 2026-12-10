@@ -57,7 +57,7 @@ val CardShapeMedium = RoundedCornerShape(16.dp)
 
 @Composable
 fun AggTheme(content: @Composable () -> Unit) {
-    // 配色与圆角都跟 SchedR 的 CDS 走（明暗由 CDS 的 IsDark 决定，跟主 App 设置一致）
+    // 配色与圆角都跟 DHUers 的 CDS 走（明暗由 CDS 的 IsDark 决定，跟主 App 设置一致）
     MaterialTheme(
         colorScheme = CdsScheme,
         shapes = MaterialTheme.shapes.copy(

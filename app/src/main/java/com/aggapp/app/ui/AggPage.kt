@@ -35,7 +35,7 @@ val AggBottomInset = 104.dp
  * ★ 头部格式统一：大标题 26sp 粗体 + 13sp 副标题 + 右侧操作位，
  *   颜色走 CDS 文字令牌，明暗自动翻转。
  *
- * ★ 入场动效用 SchedR 的 EmilMotion（0.96 → 1 缩放 + 淡入 + 上浮），
+ * ★ 入场动效用 DHUers 的 EmilMotion（0.96 → 1 缩放 + 淡入 + 上浮），
  *   和主 App 其它页面同一套手感。
  */
 @Composable

@@ -37,7 +37,7 @@ import com.dhuers.app.ui.theme.cds.CdsRadius
 import com.dhuers.app.ui.theme.cds.CdsText
 
 /**
- * 快递模块里的按钮 —— 与 SchedR 的 CDS 按钮同一套外观。
+ * 快递模块里的按钮 —— 与 DHUers 的 CDS 按钮同一套外观。
  *
  * 做法：把 Material3 的 `Button / OutlinedButton / TextButton` 在本包内同名重声明，
  * 签名与 M3 保持兼容，于是三页里几十处调用点一行不用改，全部变成 CDS 外观：

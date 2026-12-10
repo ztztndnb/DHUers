@@ -24,8 +24,8 @@ class PlatformRegistry(val adapters: Map<Platform, PlatformAdapter>)
  * 依赖容器（替掉原工程的 Hilt）。
  *
  * 原仓库用 Hilt 注入 PlatformAdapter / SessionRepository / ViewModel；
- * 并进 SchedR 后不引入注解处理器，改成进程内单例，构造顺序与 Hilt 生成的图一致。
- * 入口：SchedR 的 TimetableApp 调 [MsqBootstrap.install] → [init]。
+ * 并进 DHUers 后不引入注解处理器，改成进程内单例，构造顺序与 Hilt 生成的图一致。
+ * 入口：DHUers 的 TimetableApp 调 [MsqBootstrap.install] → [init]。
  */
 object AppGraph {
 

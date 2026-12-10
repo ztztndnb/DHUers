@@ -266,7 +266,7 @@ class XuexitongWebActivity : ComponentActivity() {
 
         // 学习通部分页面会检查 UA 决定是否给移动端布局；这里保留系统 UA，
         // 只补一个 App 标识，方便服务端区分（不影响渲染）。
-        settings.userAgentString = settings.userAgentString + " SchedR/1.6.2"
+        settings.userAgentString = settings.userAgentString + " DHUers/1.0.0"
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE

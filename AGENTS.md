@@ -114,7 +114,7 @@ Repository（DhuRepository / ScheduleRepository / UrpRepository / HomeworkReposi
 ### 5.2 常用构建与验证命令
 
 ```powershell
-# 运行全部 JVM 单元测试（已排除上游遗留失效的 com.fengkao.timetable 旧包）
+# 运行全部 JVM 单元测试
 .\gradlew.bat :app:testDebugUnitTest
 
 # 编译校验（不打包 APK）
@@ -242,7 +242,6 @@ appVersionName=1.0.0
 
 - **东华 CAS 登录后无法自动返回**：Tomcat 下发的 `JSESSIONID` 作用域为 `Path=/dhu`，只查根域名 `CookieManager.getCookie("https://jwgl.dhu.edu.cn")` 会读空；必须通过 `DhuCasLoginSheet.mergeCookieHeaders()` 合并读取 `/dhu/studenthome.jsp`、`/dhu/`、`/dhu` 与根路径。
 - **WebView 内存泄漏**：销毁 `WebView` 前先从父 `ViewGroup` 移除再调用 `stopLoading()` 与 `destroy()`。
-- **本地全量测试遇上游失效旧包**：`app/build.gradle.kts` 已在 `UnitTest` 的 `KotlinCompile` 任务中排除历史 `com/fengkao/timetable/**` 包，新增测试请放在 `com.dhuers.app.*` 下。
 - **本机缺 Python 3.12**：`assembleDebug`/`assembleRelease` 阶段 Chaquopy 可能报 `.pyc` 警告或失败，可用 `:app:testDebugUnitTest` 与 `:app:compileReleaseKotlin` 做快速校验。
 
 ---
