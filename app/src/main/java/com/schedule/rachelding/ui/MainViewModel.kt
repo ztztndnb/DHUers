@@ -455,23 +455,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (saved.periodTimesJson.isNotBlank() && saved.periodTimes().size == 10) {
                 container.settings.setPeriodTimes(dhuDefaultPeriodTimes())
             }
-            reloadSettings()
-            _state.update { it.copy(dhuLoginRequired = false, loginError = null) }
+            // 若在初次欢迎引导中完成东华认证，需在更新 UI 状态前先落盘完成欢迎引导，
+            // 再通过单次原子更新同时提交最新设置与首同步状态，避免 AppRoot 经由 LoginScreen 闪烁
+            if (isInitialLogin && !_state.value.settings.welcomeCompleted) {
+                container.settings.completeWelcome()
+            }
+            val freshSettings = container.settings.first()
+            applySettingsSideEffects(freshSettings)
 
             if (isInitialLogin) {
-                // 若在初次欢迎引导中完成东华认证，需先标记欢迎引导已完成，
-                // 否则 AppRoot 会继续停在 WelcomeScreen 分支，无法过渡到 FetchProgressScreen 展示首同步进度
-                if (!_state.value.settings.welcomeCompleted) {
-                    container.settings.completeWelcome()
-                    reloadSettings()
-                }
                 _state.update {
                     it.copy(
+                        settings = freshSettings,
+                        dhuLoginRequired = false,
+                        loginError = null,
                         firstFetchActive = true,
                         firstFetchFailed = false,
                         fetchLogs = listOf("东华统一身份认证成功（${session.studentCode}），开始同步课表…"),
                     )
                 }
+                refreshWidgets()
                 when (val outcome = doSync(null, onLog = { logTo(it) })) {
                     is ScheduleRepository.SyncOutcome.Success -> {
                         _state.update {
@@ -509,6 +512,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     ScheduleRepository.SyncOutcome.NeedsCaptcha -> Unit
                 }
             } else {
+                _state.update {
+                    it.copy(
+                        settings = freshSettings,
+                        dhuLoginRequired = false,
+                        loginError = null,
+                    )
+                }
+                refreshWidgets()
                 sync(targetTerm)
             }
         }
@@ -1683,8 +1694,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun reloadSettings() {
-        val s = container.settings.first()
+    /** 同步设置派生的运行时副作用（成绩缓存分区与系统夜间模式），便于上层与状态更新合并执行。 */
+    private fun applySettingsSideEffects(s: AppSettings) {
         // 成绩 / 考试缓存按学校分开存，切学校时各留一份，不再互相覆盖
         container.scoreCache.scope =
             com.schedule.rachelding.data.ScoreCache.scopeOf(s.baseUrl, s.account)
@@ -1695,6 +1706,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 com.schedule.rachelding.ui.theme.ThemeMode.of(s.themeMode),
             )
         }
+    }
+
+    private suspend fun reloadSettings() {
+        val s = container.settings.first()
+        applySettingsSideEffects(s)
         _state.update { it.copy(settings = s) }
         refreshWidgets()
     }

@@ -9,6 +9,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -161,6 +163,12 @@ fun DhuCasLoginSheet(
         Modifier
             .fillMaxSize()
             .background(SageBg)
+            // 作为全屏覆盖层必须拦截非 WebView 区域（顶栏、错误条与系统栏内边距）的触控事件，
+            // 防止点击穿透到底层的 WelcomeScreen、LoginScreen 或 MainScaffold
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {}
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),
