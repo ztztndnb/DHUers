@@ -13,11 +13,16 @@ import com.schedule.rachelding.data.ScorePollScheduler
 import com.schedule.rachelding.data.ScorePollStatus
 import com.schedule.rachelding.data.TermCalculator
 import com.schedule.rachelding.data.TermSpec
+import com.schedule.rachelding.data.dhu.DhuSession
 import com.schedule.rachelding.data.local.AppSettings
+import com.schedule.rachelding.data.local.DHU_BASE_URL
+import com.schedule.rachelding.data.local.isDhuBaseUrl
 import com.schedule.rachelding.data.local.mergedCourses
 import com.schedule.rachelding.data.model.CachedSchedule
 import com.schedule.rachelding.data.model.PeriodTime
 import com.schedule.rachelding.data.model.CourseChange
+import com.schedule.rachelding.data.model.dhuDefaultPeriodTimes
+import com.schedule.rachelding.ui.login.clearDhuWebViewCookies
 import com.schedule.rachelding.widget.WidgetUpdater
 import com.schedule.rachelding.notify.ClassAlarm
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,6 +112,8 @@ data class MainUiState(
     val captchaImage: ByteArray? = null,
     /** 待重放的登录参数，用户提交验证码后继续 */
     val pendingLogin: PendingLogin? = null,
+    /** 需要打开东华大学统一身份认证 WebView 覆盖层 */
+    val dhuLoginRequired: Boolean = false,
 )
 
 /** 验证码阶段的待办登录参数 */
@@ -161,6 +168,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val today: LocalDate = TermCalculator.today()
     private var manualTermSelection = false
+    private var pendingDhuSyncTerm: TermSpec? = null
+    private var pendingDhuBaseUrl: String = DHU_BASE_URL
+    private var pendingDhuInitialLogin: Boolean = false
 
     init {
         bootstrap()
@@ -415,6 +425,89 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 打开东华统一身份认证 WebView 覆盖层，记录目标地址与是否为首次登录。 */
+    fun beginDhuLogin(baseUrl: String = DHU_BASE_URL) {
+        pendingDhuBaseUrl = baseUrl.trim().ifBlank { DHU_BASE_URL }
+        pendingDhuInitialLogin = !_state.value.loggedIn
+        _state.update { it.copy(dhuLoginRequired = true, loginError = null) }
+    }
+
+    /** 关闭东华认证覆盖层并清空待办上下文，防止下次重入误用旧状态。 */
+    fun cancelDhuLogin() {
+        pendingDhuSyncTerm = null
+        pendingDhuBaseUrl = DHU_BASE_URL
+        pendingDhuInitialLogin = false
+        _state.update { it.copy(dhuLoginRequired = false) }
+    }
+
+    /** 东华 WebView 验活成功后保存学号与地址，并触发首次课表同步或主界面续传同步。 */
+    fun completeDhuLogin(session: DhuSession) {
+        val targetBaseUrl = pendingDhuBaseUrl.trim().ifBlank { DHU_BASE_URL }
+        val isInitialLogin = pendingDhuInitialLogin
+        val targetTerm = pendingDhuSyncTerm
+        pendingDhuSyncTerm = null
+        pendingDhuInitialLogin = false
+        viewModelScope.launch {
+            // 密码完全由 CAS 网页认证，应用仅保存学号与教务地址，不落盘密码
+            container.settings.saveCredentials(session.studentCode, null, targetBaseUrl, false)
+            val saved = container.settings.first()
+            // 从 10 节制学校切到东华时主动升级作息表，确保 11 至 13 节晚课可正常显示
+            if (saved.periodTimesJson.isNotBlank() && saved.periodTimes().size == 10) {
+                container.settings.setPeriodTimes(dhuDefaultPeriodTimes())
+            }
+            reloadSettings()
+            _state.update { it.copy(dhuLoginRequired = false, loginError = null) }
+
+            if (isInitialLogin) {
+                _state.update {
+                    it.copy(
+                        firstFetchActive = true,
+                        firstFetchFailed = false,
+                        fetchLogs = listOf("东华统一身份认证成功（${session.studentCode}），开始同步课表…"),
+                    )
+                }
+                when (val outcome = doSync(null, onLog = { logTo(it) })) {
+                    is ScheduleRepository.SyncOutcome.Success -> {
+                        _state.update {
+                            it.copy(
+                                loggedIn = true,
+                                guestMode = false,
+                                firstFetchActive = false,
+                                firstFetchFailed = false,
+                            )
+                        }
+                        SyncScheduler.ensure(getApplication())
+                        refreshWidgets()
+                    }
+                    is ScheduleRepository.SyncOutcome.Failure -> {
+                        logTo("获取失败：${outcome.message}")
+                        _state.update {
+                            it.copy(
+                                firstFetchActive = false,
+                                firstFetchFailed = true,
+                                loginError = outcome.message,
+                            )
+                        }
+                    }
+                    ScheduleRepository.SyncOutcome.NeedsWebLogin -> {
+                        // 首次同步期间若会话立刻失效，恢复首次登录标记以便重登后继续走首同步流程
+                        pendingDhuInitialLogin = true
+                        _state.update {
+                            it.copy(
+                                firstFetchActive = false,
+                                firstFetchFailed = false,
+                                dhuLoginRequired = true,
+                            )
+                        }
+                    }
+                    ScheduleRepository.SyncOutcome.NeedsCaptcha -> Unit
+                }
+            } else {
+                sync(targetTerm)
+            }
+        }
+    }
+
     private suspend fun doLogin(
         account: String, password: String, baseUrl: String,
         remember: Boolean, captcha: String?,
@@ -596,11 +689,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     _state.update { it.copy(firstFetchActive = false, firstFetchFailed = true) }
                 }
+            } else if (outcome is ScheduleRepository.SyncOutcome.NeedsWebLogin) {
+                // 东华首次获取重试时若会话已失效，退回 CAS 登录覆盖层继续完成首同步
+                pendingDhuInitialLogin = !_state.value.loggedIn
+                _state.update {
+                    it.copy(
+                        firstFetchActive = false,
+                        firstFetchFailed = false,
+                        dhuLoginRequired = true,
+                    )
+                }
             } else {
                 // 校历开学日期可能在本次同步中自动填入，重算当前周
                 reloadSettings()
                 jumpToday()
-                _state.update { it.copy(firstFetchActive = false, firstFetchFailed = false) }
+                _state.update {
+                    it.copy(
+                        loggedIn = if (outcome is ScheduleRepository.SyncOutcome.Success) true else it.loggedIn,
+                        guestMode = if (outcome is ScheduleRepository.SyncOutcome.Success) false else it.guestMode,
+                        firstFetchActive = false,
+                        firstFetchFailed = false,
+                    )
+                }
+                if (outcome is ScheduleRepository.SyncOutcome.Success) {
+                    SyncScheduler.ensure(getApplication())
+                }
             }
             refreshWidgets()
         }
@@ -676,6 +789,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // discardSession 内部会 discard_cookies + reset_session，
             // 两个都清掉才算是真正退出。
             runCatching { container.urp.discardSession() }
+            // 退出时同步清理东华加密会话与 WebView Cookie，防止换号登录时复用到旧会话
+            container.dhu.clearSession()
+            clearDhuWebViewCookies()
+            pendingDhuSyncTerm = null
+            pendingDhuBaseUrl = DHU_BASE_URL
+            pendingDhuInitialLogin = false
 
             container.settings.logout()
             container.cache.clear()
@@ -767,9 +886,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             // 手动同步遇到验证码：清掉 busy 标记，由登录页处理输入
             ScheduleRepository.SyncOutcome.NeedsCaptcha ->
                 _state.update { it.copy(syncing = false, syncMessage = "教务系统要求验证码，请重新登录") }
-            // 东华 CAS 会话失效时先释放同步状态并提示重登，完整登录弹窗由后续任务接入
-            ScheduleRepository.SyncOutcome.NeedsWebLogin ->
-                _state.update { it.copy(syncing = false, syncMessage = "东华教务会话已过期，请重新登录") }
+            // 东华 CAS 会话失效时记录待同步学期与当前东华地址，并弹出统一身份认证覆盖层
+            ScheduleRepository.SyncOutcome.NeedsWebLogin -> {
+                pendingDhuSyncTerm = term
+                pendingDhuBaseUrl = _state.value.settings.baseUrl.trim()
+                    .takeIf { isDhuBaseUrl(it) } ?: DHU_BASE_URL
+                pendingDhuInitialLogin = false
+                _state.update {
+                    it.copy(
+                        syncing = false,
+                        dhuLoginRequired = true,
+                        syncMessage = "东华教务会话已过期，请重新认证",
+                    )
+                }
+            }
         }
         return outcome
     }
@@ -887,6 +1017,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val next = value.trim()
             val prev = state.value.settings.baseUrl.trim()
             container.settings.setBaseUrl(next)
+            if (!isDhuBaseUrl(prev) && isDhuBaseUrl(next)) {
+                // 从 10 节制学校切到东华时同步升级为 13 节标准作息，避免晚间课程被裁切
+                val s = container.settings.first()
+                if (s.periodTimesJson.isNotBlank() && s.periodTimes().size == 10) {
+                    container.settings.setPeriodTimes(dhuDefaultPeriodTimes())
+                }
+            }
             if (prev.trimEnd('/') != next.trimEnd('/')) {
                 // 缓存本身按学校分文件保留（见 ScoreCache.scope），
                 // 只有「成绩变动基线」是全局的，换学校要废掉，否则新学校第一次抓取会误报变动。

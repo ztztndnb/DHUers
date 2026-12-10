@@ -78,6 +78,10 @@ import com.schedule.rachelding.ui.theme.InkMid
 import com.schedule.rachelding.data.local.URP_BASE_URL
 import com.schedule.rachelding.data.local.SCHOOL_PRESETS
 import com.schedule.rachelding.data.local.SchoolPreset
+import com.schedule.rachelding.data.local.isDhuBaseUrl
+import com.schedule.rachelding.TimetableApp
+import com.schedule.rachelding.ui.common.EmilRoute
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -95,6 +99,10 @@ import kotlinx.coroutines.delay
 @Composable
 fun LoginScreen(viewModel: MainViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val appContainer = remember(context) {
+        (context.applicationContext as TimetableApp).container
+    }
     Box(
         Modifier
             .fillMaxSize()
@@ -161,6 +169,16 @@ fun LoginScreen(viewModel: MainViewModel) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+
+        if (state.dhuLoginRequired) {
+            EmilRoute("dhu_cas_login_screen") {
+                DhuCasLoginSheet(
+                    dhu = appContainer.dhu,
+                    onSuccess = viewModel::completeDhuLogin,
+                    onDismiss = viewModel::cancelDhuLogin,
+                )
+            }
+        }
     }
 }
 
@@ -179,6 +197,7 @@ internal fun TeachingLoginForm(viewModel: MainViewModel, submitLabel: String = "
     val currentSchool: SchoolPreset? = SCHOOL_PRESETS.firstOrNull {
         it.baseUrl.trimEnd('/').equals(baseUrl.trimEnd('/'), ignoreCase = true)
     }
+    val isDhu = isDhuBaseUrl(baseUrl)
     var captcha by rememberSaveable { mutableStateOf("") }
 
     Column(
@@ -196,142 +215,163 @@ internal fun TeachingLoginForm(viewModel: MainViewModel, submitLabel: String = "
             onClick = { showSchoolPicker = true },
         )
 
-        Spacer(Modifier.height(CdsSpace.md))
-        FieldLabel("学号")
-        OutlinedTextField(
-            value = account,
-            onValueChange = { account = it },
-            placeholder = { Text("请输入学号", color = InkGray) },
-            singleLine = true,
-            shape = RoundedCornerShape(com.schedule.rachelding.ui.theme.cds.CdsRadius.xl),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-            modifier = Modifier.fillMaxWidth(),
-            colors = focusColors(),
-        )
-
-        Spacer(Modifier.height(CdsSpace.md))
-        FieldLabel("密码")
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
-            placeholder = { Text("请输入密码", color = InkGray) },
-            singleLine = true,
-            shape = RoundedCornerShape(com.schedule.rachelding.ui.theme.cds.CdsRadius.xl),
-            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-                Icon(
-                    if (showPassword) CdsIcons.VisibilityOff else CdsIcons.Visibility,
-                    contentDescription = "显示/隐藏密码",
-                    tint = InkGray,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clickable { showPassword = !showPassword },
-                )
-            },
-            modifier = Modifier.fillMaxWidth(),
-            colors = focusColors(),
-        )
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { remember = !remember }
-                .padding(top = CdsSpace.xs),
-        ) {
-            Checkbox(
-                checked = remember,
-                onCheckedChange = { remember = it },
-                colors = CheckboxDefaults.colors(checkedColor = BrandGreen),
-            )
-            Text("记住密码，下次导入免输入", fontSize = CdsType.body, color = InkMid)
-        }
-
-
-        if (state.captchaRequired) {
+        if (isDhu) {
+            // 东华采用学校官方 CAS 网页认证，不采集或本地保存学生密码
             Spacer(Modifier.height(CdsSpace.md))
-            FieldLabel("验证码")
-            // ★ 键盘弹出后主动把输入框推进视野。
-            //
-            // imePadding 解决的是「容器不知道要给键盘让位」，
-            // 但内容变矮之后还要有人告诉滚动容器「把这一行滚上来」。
-            // OutlinedTextField 自带的 bringIntoView 只在光标移动时触发，
-            // 键盘刚弹起那一帧并不可靠，所以这里显式请求一次。
-            // 用的是带 Rect 的重载语义（内部按元素位置计算），
-            // 不会像裸 bringIntoView() 那样只保证边缘可见。
-            val captchaBringIntoView = remember { BringIntoViewRequester() }
-            val captchaScope = rememberCoroutineScope()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = captcha,
-                    onValueChange = { captcha = it.filter(Char::isLetterOrDigit).take(6) },
-                    placeholder = { Text("图中字符", color = InkGray) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(com.schedule.rachelding.ui.theme.cds.CdsRadius.xl),
-                    modifier = Modifier
-                        .weight(1f)
-                        .bringIntoViewRequester(captchaBringIntoView)
-                        .onFocusChanged { fs ->
-                            if (fs.isFocused) {
-                                captchaScope.launch {
-                                    // 等键盘高度稳定一帧，再请求滚动
-                                    kotlinx.coroutines.delay(120)
-                                    runCatching { captchaBringIntoView.bringIntoView() }
-                                }
-                            }
-                        },
-                    colors = focusColors(),
+            Text(
+                "通过东华大学统一身份认证网页登录，支持学号密码与企业微信扫码，密码不保存在应用内。",
+                fontSize = CdsType.bodySm,
+                lineHeight = 19.sp,
+                color = InkMid,
+            )
+            Spacer(Modifier.height(CdsSpace.lg))
+            Button(
+                onClick = { viewModel.beginDhuLogin(baseUrl.trim()) },
+                enabled = !state.loginBusy && !state.syncing,
+                shape = RoundedCornerShape(CdsRadius.composer),
+                colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = Color.White),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                Text("前往东华统一身份认证登录", fontSize = CdsType.title, fontWeight = FontWeight.SemiBold)
+            }
+        } else {
+            Spacer(Modifier.height(CdsSpace.md))
+            FieldLabel("学号")
+            OutlinedTextField(
+                value = account,
+                onValueChange = { account = it },
+                placeholder = { Text("请输入学号", color = InkGray) },
+                singleLine = true,
+                shape = RoundedCornerShape(com.schedule.rachelding.ui.theme.cds.CdsRadius.xl),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                modifier = Modifier.fillMaxWidth(),
+                colors = focusColors(),
+            )
+
+            Spacer(Modifier.height(CdsSpace.md))
+            FieldLabel("密码")
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                placeholder = { Text("请输入密码", color = InkGray) },
+                singleLine = true,
+                shape = RoundedCornerShape(com.schedule.rachelding.ui.theme.cds.CdsRadius.xl),
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    Icon(
+                        if (showPassword) CdsIcons.VisibilityOff else CdsIcons.Visibility,
+                        contentDescription = "显示/隐藏密码",
+                        tint = InkGray,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clickable { showPassword = !showPassword },
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = focusColors(),
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { remember = !remember }
+                    .padding(top = CdsSpace.xs),
+            ) {
+                Checkbox(
+                    checked = remember,
+                    onCheckedChange = { remember = it },
+                    colors = CheckboxDefaults.colors(checkedColor = BrandGreen),
                 )
-                Spacer(Modifier.width(CdsSpace.sm))
-                val bitmap = remember(state.captchaImage) {
-                    state.captchaImage?.let { bytes ->
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                Text("记住密码，下次导入免输入", fontSize = CdsType.body, color = InkMid)
+            }
+
+
+            if (state.captchaRequired) {
+                Spacer(Modifier.height(CdsSpace.md))
+                FieldLabel("验证码")
+                // ★ 键盘弹出后主动把输入框推进视野。
+                //
+                // imePadding 解决的是「容器不知道要给键盘让位」，
+                // 但内容变矮之后还要有人告诉滚动容器「把这一行滚上来」。
+                // OutlinedTextField 自带的 bringIntoView 只在光标移动时触发，
+                // 键盘刚弹起那一帧并不可靠，所以这里显式请求一次。
+                // 用的是带 Rect 的重载语义（内部按元素位置计算），
+                // 不会像裸 bringIntoView() 那样只保证边缘可见。
+                val captchaBringIntoView = remember { BringIntoViewRequester() }
+                val captchaScope = rememberCoroutineScope()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = captcha,
+                        onValueChange = { captcha = it.filter(Char::isLetterOrDigit).take(6) },
+                        placeholder = { Text("图中字符", color = InkGray) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(com.schedule.rachelding.ui.theme.cds.CdsRadius.xl),
+                        modifier = Modifier
+                            .weight(1f)
+                            .bringIntoViewRequester(captchaBringIntoView)
+                            .onFocusChanged { fs ->
+                                if (fs.isFocused) {
+                                    captchaScope.launch {
+                                        // 等键盘高度稳定一帧，再请求滚动
+                                        kotlinx.coroutines.delay(120)
+                                        runCatching { captchaBringIntoView.bringIntoView() }
+                                    }
+                                }
+                            },
+                        colors = focusColors(),
+                    )
+                    Spacer(Modifier.width(CdsSpace.sm))
+                    val bitmap = remember(state.captchaImage) {
+                        state.captchaImage?.let { bytes ->
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                        }
+                    }
+                    if (bitmap != null) {
+                        Image(
+                            bitmap = bitmap,
+                            contentDescription = "验证码图片",
+                            modifier = Modifier
+                                .size(width = 120.dp, height = 44.dp)
+                                .clip(RoundedCornerShape(CdsRadius.lg))
+                                .clickable { viewModel.refreshCaptcha() },
+                        )
                     }
                 }
-                if (bitmap != null) {
-                    Image(
-                        bitmap = bitmap,
-                        contentDescription = "验证码图片",
-                        modifier = Modifier
-                            .size(width = 120.dp, height = 44.dp)
-                            .clip(RoundedCornerShape(CdsRadius.lg))
-                            .clickable { viewModel.refreshCaptcha() },
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { viewModel.refreshCaptcha() }) {
+                        Text("换一张", fontSize = CdsType.bodySm, color = InkMid)
+                    }
+                    TextButton(onClick = { captcha = ""; viewModel.cancelCaptcha() }) {
+                        Text("取消", fontSize = CdsType.bodySm, color = InkGray)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(CdsSpace.md))
+
+            Button(
+                onClick = {
+                    if (state.captchaRequired) {
+                        viewModel.submitCaptcha(captcha)
+                    } else {
+                        viewModel.login(account.trim(), password, baseUrl.trim(), remember)
+                    }
+                },
+                enabled = !state.loginBusy,
+                shape = RoundedCornerShape(CdsRadius.composer),
+                colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = Color.White),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                if (state.loginBusy) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp),
                     )
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { viewModel.refreshCaptcha() }) {
-                    Text("换一张", fontSize = CdsType.bodySm, color = InkMid)
-                }
-                TextButton(onClick = { captcha = ""; viewModel.cancelCaptcha() }) {
-                    Text("取消", fontSize = CdsType.bodySm, color = InkGray)
-                }
-            }
-        }
-
-        Spacer(Modifier.height(CdsSpace.md))
-
-        Button(
-            onClick = {
-                if (state.captchaRequired) {
-                    viewModel.submitCaptcha(captcha)
                 } else {
-                    viewModel.login(account.trim(), password, baseUrl.trim(), remember)
+                    Text(submitLabel, fontSize = CdsType.title, fontWeight = FontWeight.SemiBold)
                 }
-            },
-            enabled = !state.loginBusy,
-            shape = RoundedCornerShape(CdsRadius.composer),
-            colors = ButtonDefaults.buttonColors(containerColor = BrandGreen, contentColor = Color.White),
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-        ) {
-            if (state.loginBusy) {
-                CircularProgressIndicator(
-                    color = Color.White,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(20.dp),
-                )
-            } else {
-                Text(submitLabel, fontSize = CdsType.title, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -419,6 +459,7 @@ internal fun TeachingLoginForm(viewModel: MainViewModel, submitLabel: String = "
                         onClick = {
                             baseUrl = preset.baseUrl
                             captcha = ""
+                            if (state.captchaRequired) viewModel.cancelCaptcha()
                             viewModel.setBaseUrl(preset.baseUrl)
                             showSchoolPicker = false
                         },
