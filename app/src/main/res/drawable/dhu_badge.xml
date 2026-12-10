@@ -1,0 +1,32 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path
+        android:fillColor="#9A1B2E"
+        android:pathData="M48,4 A44,44 0 1,1 47.99,4 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.5"
+        android:pathData="M48,11 A37,37 0 1,1 47.99,11 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:pathData="M48,17 A31,31 0 1,1 47.99,17 Z" />
+    <!-- 东华纺锤与书卷意象徽章 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M48,26 L56,48 L48,70 L40,48 Z" />
+    <path
+        android:fillColor="#9A1B2E"
+        android:pathData="M48,35 L52,48 L48,61 L44,48 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:pathData="M28,48 Q38,38 48,48 Q58,58 68,48 M28,48 Q38,58 48,48 Q58,38 68,48" />
+</vector>

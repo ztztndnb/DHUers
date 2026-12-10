@@ -51,9 +51,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.schedule.rachelding.R
+import com.schedule.rachelding.data.ScoreCache
 import com.schedule.rachelding.data.UrpRepository
+import com.schedule.rachelding.data.dhu.DhuRepository
 import com.schedule.rachelding.data.local.StudyNoteStore
 import com.schedule.rachelding.data.local.StudySection
+import com.schedule.rachelding.data.local.isDhuBaseUrl
 import com.schedule.rachelding.ui.theme.CardWhite
 import com.schedule.rachelding.ui.theme.InkDark
 import com.schedule.rachelding.ui.theme.InkGray
@@ -105,8 +108,10 @@ fun StudyScreen(
     urp: UrpRepository? = null,
     /** 梧州（青果）仓库；成绩页按 backend 分流时用 */
     wzzy: com.schedule.rachelding.data.WzzyRepository? = null,
+    /** 东华大学本科教务仓库；成绩与考场查询按学校分流时用 */
+    dhu: DhuRepository? = null,
     notes: StudyNoteStore? = null,
-    cache: com.schedule.rachelding.data.ScoreCache? = null,
+    cache: ScoreCache? = null,
     /** 是否已开启「后台保持登录」前台服务 */
     heartbeatServiceOn: Boolean = false,
     /** 切换「后台保持登录」 */
@@ -211,10 +216,13 @@ fun StudyScreen(
     var showStudyCredDialog by remember { mutableStateOf(false) }
     var showSchoolPicker by remember { mutableStateOf(false) }
 
-    // 内置校徽按学校走：两所学校各有一张，未识别学校回落到天津那张
-    val defaultBadgeRes = if (school?.baseUrl?.contains("222.217.195.24") == true ||
-        school?.baseUrl?.contains("wzzy", ignoreCase = true) == true
-    ) R.drawable.wzzy_badge else R.mipmap.tgu_badge
+    // 内置校徽按学校走：东华 / 梧州 / 天大各有一张，未识别学校回落到天津那张
+    val defaultBadgeRes = when {
+        school?.short == "DHU" || isDhuBaseUrl(effectiveStudyBase) -> R.drawable.dhu_badge
+        school?.baseUrl?.contains("222.217.195.24") == true ||
+            school?.baseUrl?.contains("wzzy", ignoreCase = true) == true -> R.drawable.wzzy_badge
+        else -> R.mipmap.tgu_badge
+    }
 
     if (showSchoolPicker) {
         SchoolPickerDialog(
@@ -335,13 +343,41 @@ fun StudyScreen(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
         ) {
-            // 成绩 / 考试目前只有 URP 那套接口（天津工业大学）。
-            // 金智（梧州）还没适配，这里保留页壳但不去抓 —— 抓了只会失败，
-            // 而且「保持登录」那个前台服务也只服务于 URP 会话，不该出现。
+            // 按学校分流成绩与考场：东华走 CAS 会话 + 5.0 绩点接口，天大走 URP，梧州走金智。
+            val dhuSchool = school?.short == "DHU" || isDhuBaseUrl(effectiveStudyBase)
             val urpSchool = school?.short == "URP"
             val jzSchool = school?.short == "金智"
+
+            // 学习页切学校时同步切换 ScoreCache 命名空间，防止东华成绩/考场与天大或梧州缓存串写
+            val studyCacheScope = remember(
+                dhuSchool,
+                dhu,
+                effectiveStudyBase,
+                studyAccount,
+                settings.baseUrl,
+                settings.account,
+            ) {
+                val accountKey = when {
+                    dhuSchool -> dhu?.cachedSession()?.studentCode?.ifBlank { studyAccount } ?: studyAccount
+                    effectiveStudyBase.trimEnd('/').equals(settings.baseUrl.trimEnd('/'), ignoreCase = true) ->
+                        studyAccount.ifBlank { settings.account }
+                    else -> studyAccount
+                }
+                ScoreCache.scopeOf(effectiveStudyBase, accountKey)
+            }
+            remember(cache, studyCacheScope) {
+                cache?.scope = studyCacheScope
+                studyCacheScope
+            }
+
             when (selected) {
                 0 -> when {
+                    dhuSchool -> DhuScoreSection(
+                        dhu = dhu,
+                        cache = cache,
+                        haptic = haptic,
+                        baseUrl = effectiveStudyBase,
+                    )
                     urpSchool -> ScoreSection(
                         urp = urp,
                         cache = cache,
@@ -377,6 +413,13 @@ fun StudyScreen(
                     else -> UnsupportedSection("成绩查询", school?.name ?: "当前学校")
                 }
                 1 -> when {
+                    dhuSchool -> DhuExamSection(
+                        dhu = dhu,
+                        cache = cache,
+                        notes = notes,
+                        haptic = haptic,
+                        baseUrl = effectiveStudyBase,
+                    )
                     urpSchool -> ExamSection(urp = urp, cache = cache, notes = notes, haptic = haptic)
                     jzSchool -> if (studyAccount.isBlank()) {
                         NeedStudyAccountCard(

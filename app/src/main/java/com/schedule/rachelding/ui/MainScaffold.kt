@@ -517,6 +517,7 @@ fun MainScaffold(viewModel: MainViewModel) {
                         3 -> com.schedule.rachelding.ui.study.StudyScreen(
                             urp = appContainer.urp,
                             wzzy = appContainer.wzzy,
+                            dhu = appContainer.dhu,
                             notes = appContainer.studyNotes,
                             cache = appContainer.scoreCache,
                             showHome = com.schedule.rachelding.data.local.DevFlagsState.showHome,

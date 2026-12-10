@@ -232,6 +232,7 @@ fun FreeClassroomScreen(
     }
     val isTgu = effectiveBase.contains("tiangong", ignoreCase = true)
     val schoolName = when {
+        effectiveBase.contains("dhu.edu.cn", ignoreCase = true) -> "东华大学"
         effectiveBase.contains("tiangong", ignoreCase = true) -> "天津工业大学"
         effectiveBase.contains("222.217.195.24") || effectiveBase.contains("wzzy", true) -> "梧州职业学院"
         else -> "当前学校"
@@ -1345,7 +1346,7 @@ private fun BlockedCard(schoolName: String) {
         Text("空闲教室仅支持天津工业大学教务", fontSize = CdsType.title, fontWeight = FontWeight.SemiBold, color = InkDark)
         Spacer(Modifier.height(CdsSpace.xs))
         Text(
-            "当前学习教务是「$schoolName」。该功能读取的是天津工业大学（URP）教务，不是梧州这套金智教务。" +
+            "当前学习教务是「$schoolName」。该功能读取的是天津工业大学（URP）教务，暂不支持其他教务系统。" +
                 "到「我的」把学习教务切回天大账号后再进来即可。",
             fontSize = CdsType.bodySm, lineHeight = 19.sp, color = InkMid,
             modifier = Modifier.padding(top = CdsSpace.xs),

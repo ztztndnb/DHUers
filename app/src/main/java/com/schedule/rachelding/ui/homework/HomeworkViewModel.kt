@@ -110,8 +110,9 @@ class HomeworkViewModel(app: Application) : AndroidViewModel(app) {
                 .orEmpty()
         }.getOrDefault("")
         val school = when {
-            base.contains("tiangong") -> "天津工业大学"
-            base.contains("gxuwz") -> "梧州职业学院"
+            base.contains("dhu.edu.cn", ignoreCase = true) -> "东华大学"
+            base.contains("tiangong", ignoreCase = true) -> "天津工业大学"
+            base.contains("gxuwz", ignoreCase = true) -> "梧州职业学院"
             phone.isNotBlank() -> "学习通"
             else -> ""
         }

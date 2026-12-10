@@ -377,7 +377,7 @@ internal fun ScoreSection(
             Box(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.CenterStart) {
                 if (fetchedAt > 0L) {
                     Text(
-                        "更新于 ${formatTime(fetchedAt)}",
+                        "更新于 ${formatStudyTime(fetchedAt)}",
                         fontSize = CdsType.caption,
                         color = InkGray,
                     )
@@ -638,7 +638,7 @@ internal fun ExamSection(
             // 同成绩页：固定 20dp 占位，切学校时这一行不会消失导致下面往上跳
             Box(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.CenterStart) {
                 if (fetchedAt > 0L) {
-                    Text("更新于 ${formatTime(fetchedAt)}", fontSize = CdsType.caption, color = InkGray)
+                    Text("更新于 ${formatStudyTime(fetchedAt)}", fontSize = CdsType.caption, color = InkGray)
                 }
             }
 
@@ -707,7 +707,7 @@ internal fun ExamSection(
 }
 
 /** 考试排序：有时间的按时间升序在前，解析不出时间的排最后 */
-private fun sortExams(list: List<UrpRepository.ExamItem>) = list.sortedWith(
+internal fun sortExams(list: List<UrpRepository.ExamItem>) = list.sortedWith(
     compareBy(
         { if (it.startAt > 0L) 0 else 1 },
         { it.startAt },
@@ -717,7 +717,7 @@ private fun sortExams(list: List<UrpRepository.ExamItem>) = list.sortedWith(
 
 /** 顶部小图标动作（刷新） */
 @Composable
-private fun IconAction(
+internal fun IconAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     onClick: () -> Unit,
@@ -736,8 +736,8 @@ private fun IconAction(
 }
 
 
-/** 把时间戳格式化成「MM-dd HH:mm」 */
-private fun formatTime(ts: Long): String =
+/** 把时间戳格式化成「MM-dd HH:mm」（加 Study 前缀避免与同包 ScorePollPage 的私有 formatTime 冲突） */
+internal fun formatStudyTime(ts: Long): String =
     java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
         .format(java.util.Date(ts))
 
@@ -785,7 +785,7 @@ internal fun termLabel(term: String): String {
 
 /** 学期切换 chip：选中实心，未选中描边 */
 @Composable
-private fun TermChip(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun TermChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .clip(RoundedCornerShape(CdsRadius.xl))
@@ -851,7 +851,7 @@ private fun ScoreOverview(stats: ScoreStats) {
 }
 
 @Composable
-private fun OverviewCell(value: String, label: String) {
+internal fun OverviewCell(value: String, label: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             value,
@@ -868,7 +868,7 @@ private fun OverviewCell(value: String, label: String) {
 
 /** 成绩一行：课名 + 成绩，下方小字性质/学分/绩点，左上角一条档位色 */
 @Composable
-private fun ScoreRow(item: UrpRepository.ScoreItem) {
+internal fun ScoreRow(item: UrpRepository.ScoreItem) {
     val level = scoreLevelOf(item.score)
     Row(
         Modifier
@@ -929,12 +929,12 @@ private fun levelColor(level: ScoreLevel): Color = when (level) {
     ScoreLevel.Unknown -> CdsPalette.studylevelColorToneGray
 }
 
-private fun format1(v: Double): String = String.format(java.util.Locale.US, "%.1f", v)
-private fun format2(v: Double): String = String.format(java.util.Locale.US, "%.2f", v)
+internal fun format1(v: Double): String = String.format(java.util.Locale.US, "%.1f", v)
+internal fun format2(v: Double): String = String.format(java.util.Locale.US, "%.2f", v)
 
 /** 考试一行：课名 + 考场座位，下方小字时间 */
 @Composable
-private fun ExamRow(item: UrpRepository.ExamItem) {
+internal fun ExamRow(item: UrpRepository.ExamItem) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -970,7 +970,7 @@ private fun ExamRow(item: UrpRepository.ExamItem) {
 }
 
 @Composable
-private fun LoadingRow(text: String) {
+internal fun LoadingRow(text: String) {
     Row(
         Modifier
             .fillMaxWidth()

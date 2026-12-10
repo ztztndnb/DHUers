@@ -118,7 +118,7 @@ internal fun AboutPage(
             value = "GitHub @f3ngka0-youwu\n提供开源帮助",
         )
     }
-    SettingsHint("课表数据来自 URP 教务系统（jwxs.tiangong.edu.cn）。教务凭据仅保存在本机，课表同步直连学校；学习通登录单独连接超星服务。")
+    SettingsHint("课表与成绩数据直连学校教务系统（支持东华大学 jwgl.dhu.edu.cn、天津工业大学 jwxs.tiangong.edu.cn 等）。教务凭据与会话仅加密保存在本机；学习通登录单独连接超星服务。")
 
     if (pwdDialog) DevUnlockDialog { pwdDialog = false }
 }
