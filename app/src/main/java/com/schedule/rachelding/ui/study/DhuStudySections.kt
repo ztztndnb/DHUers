@@ -61,6 +61,7 @@ internal fun DhuScoreSection(
     cache: ScoreCache?,
     haptic: () -> Unit,
     baseUrl: String = DHU_BASE_URL,
+    cacheScope: String = cache?.scope ?: ScoreCache.DEFAULT_SCOPE,
 ) {
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<UrpRepository.ScoreItem>>(emptyList()) }
@@ -70,10 +71,15 @@ internal fun DhuScoreSection(
     var showLogin by remember { mutableStateOf(false) }
     /** 当前选中的学期键；空串表示展示「全部」学期 */
     var selectedTerm by remember { mutableStateOf("") }
+    // CAS 登录后立即生效的新命名空间覆盖，外层 cacheScope 变化时自动复位
+    var scopeOverride by remember(cacheScope) { mutableStateOf<String?>(null) }
+    val currentScope = scopeOverride ?: cacheScope
 
     // 按当前缓存命名空间读取本地快照，避免切学校或换账号后混用旧成绩
-    LaunchedEffect(cache, cache?.scope) {
+    LaunchedEffect(cache, currentScope) {
         val (cached, at) = withContext(Dispatchers.IO) {
+            // 读缓存前显式设置命名空间，防止外部 MainViewModel.reloadSettings() 重置共享 ScoreCache.scope
+            cache?.scope = currentScope
             cache?.loadScores() ?: (emptyList<UrpRepository.ScoreItem>() to 0L)
         }
         // 避免登录后刚切完 scope 并发起刷新时，异步回填把新状态覆盖掉
@@ -83,26 +89,28 @@ internal fun DhuScoreSection(
         }
     }
 
-    fun fetch() {
+    fun fetch(overrideScope: String? = null) {
         if (loading) return
         if (dhu == null) {
             error = "东华教务模块未初始化"
             return
         }
+        val targetScope = overrideScope ?: currentScope
         loading = true
         error = null
         scope.launch {
             try {
                 when (val res = dhu.fetchScores()) {
                     is DhuResult.Ok -> {
-                        val (saved, at) = withContext(Dispatchers.IO) {
-                            syncDhuCacheScope(cache, dhu, baseUrl)
-                            // 东华成绩接口每次拉取全学期完整快照，必须整表覆盖以清除退课或旧数据
+                        val now = System.currentTimeMillis()
+                        withContext(Dispatchers.IO) {
+                            // 写盘前显式锁定东华命名空间，防止外部配置刷新串写；全学期完整快照需整表覆盖
+                            cache?.scope = resolveDhuCacheScope(dhu, baseUrl, targetScope)
                             cache?.saveScores(res.data, source = "dhu", merge = false)
-                            cache?.loadScores() ?: (res.data to System.currentTimeMillis())
                         }
-                        items = saved
-                        fetchedAt = if (at > 0L) at else System.currentTimeMillis()
+                        // 直接采用本次网络抓取结果与当前时间戳，避免写盘失败后回读旧缓存丢弃最新成绩
+                        items = res.data
+                        fetchedAt = now
                         error = null
                     }
                     is DhuResult.NeedsLogin -> {
@@ -243,9 +251,10 @@ internal fun DhuScoreSection(
             dhu = dhu,
             onSuccess = { session ->
                 // 认证拿到学号后立即收窄缓存命名空间，确保本次落盘与下次冷启动命中同一份文件
-                cache?.scope = ScoreCache.scopeOf(baseUrl, session.studentCode)
+                val nextScope = ScoreCache.scopeOf(baseUrl, session.studentCode)
+                scopeOverride = nextScope
                 showLogin = false
-                fetch()
+                fetch(overrideScope = nextScope)
             },
             onDismiss = { showLogin = false },
         )
@@ -312,6 +321,7 @@ internal fun DhuExamSection(
     notes: StudyNoteStore?,
     haptic: () -> Unit,
     baseUrl: String = DHU_BASE_URL,
+    cacheScope: String = cache?.scope ?: ScoreCache.DEFAULT_SCOPE,
 ) {
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<UrpRepository.ExamItem>>(emptyList()) }
@@ -319,9 +329,13 @@ internal fun DhuExamSection(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var showLogin by remember { mutableStateOf(false) }
+    var scopeOverride by remember(cacheScope) { mutableStateOf<String?>(null) }
+    val currentScope = scopeOverride ?: cacheScope
 
-    LaunchedEffect(cache, cache?.scope) {
+    LaunchedEffect(cache, currentScope) {
         val (cached, at) = withContext(Dispatchers.IO) {
+            // 读缓存前显式设置命名空间，避免被外部配置刷新切回其他学校分区
+            cache?.scope = currentScope
             cache?.loadExams() ?: (emptyList<UrpRepository.ExamItem>() to 0L)
         }
         if (!loading) {
@@ -330,12 +344,13 @@ internal fun DhuExamSection(
         }
     }
 
-    fun fetch() {
+    fun fetch(overrideScope: String? = null) {
         if (loading) return
         if (dhu == null) {
             error = "东华教务模块未初始化"
             return
         }
+        val targetScope = overrideScope ?: currentScope
         loading = true
         error = null
         scope.launch {
@@ -343,13 +358,14 @@ internal fun DhuExamSection(
                 when (val res = dhu.fetchExams()) {
                     is DhuResult.Ok -> {
                         val sorted = sortExams(res.data)
-                        val at = withContext(Dispatchers.IO) {
-                            syncDhuCacheScope(cache, dhu, baseUrl)
+                        val now = System.currentTimeMillis()
+                        withContext(Dispatchers.IO) {
+                            cache?.scope = resolveDhuCacheScope(dhu, baseUrl, targetScope)
                             cache?.saveExams(sorted, source = "dhu")
-                            cache?.loadExams()?.second ?: System.currentTimeMillis()
                         }
+                        // 直接采用本次抓取结果与当前时间戳，避免写盘失败后回读旧缓存时间戳
                         items = sorted
-                        fetchedAt = if (at > 0L) at else System.currentTimeMillis()
+                        fetchedAt = now
                         error = null
                     }
                     is DhuResult.NeedsLogin -> {
@@ -447,9 +463,10 @@ internal fun DhuExamSection(
         DhuCasLoginDialog(
             dhu = dhu,
             onSuccess = { session ->
-                cache?.scope = ScoreCache.scopeOf(baseUrl, session.studentCode)
+                val nextScope = ScoreCache.scopeOf(baseUrl, session.studentCode)
+                scopeOverride = nextScope
                 showLogin = false
-                fetch()
+                fetch(overrideScope = nextScope)
             },
             onDismiss = { showLogin = false },
         )
@@ -481,14 +498,16 @@ private fun DhuCasLoginDialog(
     }
 }
 
-/** 仅在已持有东华学号时同步更新 ScoreCache 命名空间，避免写回空账号分区。 */
-private fun syncDhuCacheScope(
-    cache: ScoreCache?,
+/** 优先使用已认证的东华学号派生缓存命名空间，否则回落到当前作用域。 */
+private fun resolveDhuCacheScope(
     dhu: DhuRepository,
     baseUrl: String,
-) {
+    fallbackScope: String,
+): String {
     val studentCode = dhu.cachedSession()?.studentCode.orEmpty()
-    if (studentCode.isNotBlank()) {
-        cache?.scope = ScoreCache.scopeOf(baseUrl, studentCode)
+    return if (studentCode.isNotBlank()) {
+        ScoreCache.scopeOf(baseUrl, studentCode)
+    } else {
+        fallbackScope
     }
 }

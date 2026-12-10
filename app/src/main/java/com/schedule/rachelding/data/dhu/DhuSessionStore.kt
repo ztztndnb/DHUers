@@ -30,19 +30,37 @@ class FileDhuSessionStore(context: Context) : DhuSessionStorage {
     private val file = File(File(context.applicationContext.filesDir, "dhu"), "session.enc")
     private val json = Json { ignoreUnknownKeys = true }
 
+    // 内存缓存避免频繁触发磁盘读取与 Android Keystore AES-GCM 解密
+    @Volatile
+    private var cached: DhuSession? = null
+
+    @Volatile
+    private var loadedFromDisk: Boolean = false
+
     @Synchronized
     override fun load(): DhuSession? {
-        return try {
-            if (!file.exists()) return null
-            val plain = Crypto.decryptOrNull(file.readText()) ?: return null
-            json.decodeFromString(DhuSession.serializer(), plain)
-                .takeIf { it.cookieHeader.isNotBlank() && it.studentCode.isNotBlank() }
+        if (loadedFromDisk) return cached
+        val loaded = try {
+            if (!file.exists()) {
+                null
+            } else {
+                val plain = Crypto.decryptOrNull(file.readText())
+                if (plain == null) {
+                    null
+                } else {
+                    json.decodeFromString(DhuSession.serializer(), plain)
+                        .takeIf { it.cookieHeader.isNotBlank() && it.studentCode.isNotBlank() }
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             // 密文损坏或跨设备 Keystore 无法解密时视作无有效会话，由上层引导重新登录
             null
         }
+        cached = loaded
+        loadedFromDisk = true
+        return loaded
     }
 
     @Synchronized
@@ -51,6 +69,9 @@ class FileDhuSessionStore(context: Context) : DhuSessionStorage {
             file.parentFile?.mkdirs()
             val plain = json.encodeToString(DhuSession.serializer(), session)
             file.writeText(Crypto.encrypt(plain))
+            // 仅在密文成功落盘后更新内存快照，防止写盘失败污染运行态缓存
+            cached = session
+            loadedFromDisk = true
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -61,6 +82,8 @@ class FileDhuSessionStore(context: Context) : DhuSessionStorage {
 
     @Synchronized
     override fun clear() {
+        cached = null
+        loadedFromDisk = true
         try {
             if (file.exists()) file.delete()
         } catch (e: CancellationException) {

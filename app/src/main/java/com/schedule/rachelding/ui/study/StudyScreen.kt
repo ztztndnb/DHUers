@@ -80,9 +80,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.schedule.rachelding.ui.common.SyncSystemBarIcons
 import com.schedule.rachelding.ui.common.emilTap
 import com.schedule.rachelding.ui.glass.liquidPress
@@ -348,26 +351,38 @@ fun StudyScreen(
             val urpSchool = school?.short == "URP"
             val jzSchool = school?.short == "金智"
 
+            // 在 IO 线程异步解析东华会话学号，避免在组合阶段触发文件读取与 Keystore 解密阻塞主线程
+            val dhuAccount by produceState(
+                initialValue = studyAccount,
+                dhu,
+                effectiveStudyBase,
+                studyAccount,
+            ) {
+                value = withContext(Dispatchers.IO) {
+                    dhu?.cachedSession()?.studentCode
+                }?.takeIf { it.isNotBlank() } ?: studyAccount
+            }
+
             // 学习页切学校时同步切换 ScoreCache 命名空间，防止东华成绩/考场与天大或梧州缓存串写
             val studyCacheScope = remember(
                 dhuSchool,
-                dhu,
+                dhuAccount,
                 effectiveStudyBase,
                 studyAccount,
                 settings.baseUrl,
                 settings.account,
             ) {
                 val accountKey = when {
-                    dhuSchool -> dhu?.cachedSession()?.studentCode?.ifBlank { studyAccount } ?: studyAccount
+                    dhuSchool -> dhuAccount
                     effectiveStudyBase.trimEnd('/').equals(settings.baseUrl.trimEnd('/'), ignoreCase = true) ->
                         studyAccount.ifBlank { settings.account }
                     else -> studyAccount
                 }
                 ScoreCache.scopeOf(effectiveStudyBase, accountKey)
             }
-            remember(cache, studyCacheScope) {
+            // 在副作用中同步共享 ScoreCache.scope，遵守 Compose 组合阶段纯函数约束
+            LaunchedEffect(cache, studyCacheScope) {
                 cache?.scope = studyCacheScope
-                studyCacheScope
             }
 
             when (selected) {
@@ -377,6 +392,7 @@ fun StudyScreen(
                         cache = cache,
                         haptic = haptic,
                         baseUrl = effectiveStudyBase,
+                        cacheScope = studyCacheScope,
                     )
                     urpSchool -> ScoreSection(
                         urp = urp,
@@ -419,6 +435,7 @@ fun StudyScreen(
                         notes = notes,
                         haptic = haptic,
                         baseUrl = effectiveStudyBase,
+                        cacheScope = studyCacheScope,
                     )
                     urpSchool -> ExamSection(urp = urp, cache = cache, notes = notes, haptic = haptic)
                     jzSchool -> if (studyAccount.isBlank()) {
