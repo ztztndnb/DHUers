@@ -923,7 +923,7 @@ object ClassAlarm {
                 val shown = if (uidProbe.isBlank()) "空" else uidProbe
                 onProviderFail?.invoke(
                     "root 未授权给本应用（su 返回 '$shown'）。" +
-                        "请在 KernelSU / Magisk 管理器里给 SchedR 开启 root 权限后重试。",
+                        "请在 KernelSU / Magisk 管理器里给 DHUers 开启 root 权限后重试。",
                 )
                 return false
             }

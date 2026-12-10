@@ -1,4 +1,4 @@
-# SchedR
+# DHUers
 
 > [!IMPORTANT]
 > ## 使用声明（请先阅读）
@@ -15,22 +15,13 @@
 > 如需商业授权，请先取得作者书面许可；违反者后果自负。
 > 详细条款见 [`USE-POLICY.md`](./USE-POLICY.md)。
 
-天津工业大学（TGU）的校园助手：课表、成绩、学习通、洗衣饮水、座位预约、电费，一个 App 全接住。
+基于 [SchedR](https://github.com/Alansmaolt/SchedR)（作者 RachelDing）个人非商业修改与东华大学（DHU）适配的校园助手：支持东华大学本科教务课表、成绩、5.0 绩点与考场查询，同时保留原版学习通、日程、好友课表、快递等功能。
 
-不联网广告、没有信息流、不做开屏，装完不用注册 —— 只用自己的学号 / 手机号登录。
-
-> **支持范围**：教务同步目前只接 **天津工业大学（URP）** 与 **梧州职业学院（金智）** 两所学校，
-> 不提供自定义教务地址；其它学校的教务暂不适配。
-
-**下载**：[GitHub Releases](https://github.com/Alansmaolt/SchedR/releases) · [Gitee Releases](https://gitee.com/A3238267611/SchedR/releases) · Android 8.0+ / arm64-v8a
-
-> **来源与许可**：本项目基于 [f3ngka0/youwu](https://github.com/f3ngka0/youwu)（有梧，MIT License，Copyright (c) 2026 Youwu contributors）修改而来。
-> 原项目面向梧州学院，含校园饮水与浴室热水；本项目改为适配天津工业大学教务（URP），
-> 并重做了日程、学习模块、U净（洗衣/饮水/洗浴/吹风）与界面。差异见文末。
+> **来源与许可**：本项目基于 **SchedR**（RachelDing，MIT License，Copyright (c) 2026 RachelDing contributors）与上游 [f3ngka0/youwu](https://github.com/f3ngka0/youwu)（有梧，MIT License，Copyright (c) 2026 Youwu contributors）修改而来，完整保留 [`LICENSE`](./LICENSE) 与 [`USE-POLICY.md`](./USE-POLICY.md)。
 >
 > **第三方模块**：「快递」功能移植自 [njpemo/MaShangQu-APP](https://github.com/njpemo/MaShangQu-APP)（MIT License），详见文末「第三方」。
 >
-> **非官方项目**：与天津工业大学、超星学习通、U净均无隶属关系。
+> **非官方项目**：与东华大学、天津工业大学、超星学习通、U净均无隶属关系。
 
 ## 截图
 

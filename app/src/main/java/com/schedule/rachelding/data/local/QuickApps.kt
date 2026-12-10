@@ -48,6 +48,15 @@ data class QuickAppsConfig(
             }
             return if (seen.isEmpty()) DEFAULT_IDS else seen.toList()
         }
+
+        /**
+         * 过滤掉当前学校不适用的入口；若过滤后为空，回落到该学校下可用的默认项，
+         * 避免首页「常用应用」出现空白宫格。
+         */
+        fun visibleFor(ids: List<String>, baseUrl: String): List<String> {
+            val filtered = ids.filter { QuickAppId.isVisibleFor(it, baseUrl) }
+            return filtered.ifEmpty { DEFAULT_IDS.filter { QuickAppId.isVisibleFor(it, baseUrl) } }
+        }
     }
 }
 
@@ -86,6 +95,17 @@ object QuickAppId {
         TIMETABLE, GRADES, EXAMS, HOMEWORK, UJING, POWER, SEAT, CET, KAOYAN, BACK_HOME, NOTICES, FRIENDS,
         EXPRESS, FREE_CLASSROOM,
     )
+
+    /** 东华大学不适用的快捷入口：宿舍电费、座位预约、调课通知 */
+    val DHU_HIDDEN = setOf(POWER, SEAT, NOTICES)
+
+    /** 某个快捷入口在指定教务地址下是否对用户可见 */
+    fun isVisibleFor(id: String, baseUrl: String): Boolean =
+        !(isDhuBaseUrl(baseUrl) && id in DHU_HIDDEN)
+
+    /** 指定教务地址下的全部固定候选入口（保持 [ALL] 原顺序） */
+    fun availableFor(baseUrl: String): List<String> =
+        ALL.filter { isVisibleFor(it, baseUrl) }
 
     fun label(id: String): String {
         if (isFriendEntry(id)) return "好友"

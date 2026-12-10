@@ -12,7 +12,7 @@ import java.io.File
 @Serializable
 enum class AppIconStyle(val label: String, val desc: String) {
     /** 原有 Tgu 图标 */
-    DEFAULT("经典", "SchedR 默认图标"),
+    DEFAULT("经典", "DHUers 默认图标"),
 
     /** 黄底流星 */
     STAR("流星", "黄底 · 白色拖尾星"),

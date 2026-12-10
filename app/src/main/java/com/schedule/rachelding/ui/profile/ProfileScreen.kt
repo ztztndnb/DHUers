@@ -431,8 +431,8 @@ fun ProfileScreen(
                         "自动上课闹钟要把闹钟写进系统时钟，而时钟的数据接口只对 root " +
                             "身份放行。没有 root 时开关虽然能打开，但闹钟一条也建不出来，" +
                             "第二天不会响。\n\n" +
-                            "· 在 KernelSU / Magisk 管理器里给 SchedR 授权\n" +
-                            "· 授权后回来重新打开这个开关\n\n" +
+                            "- 在 KernelSU / Magisk 管理器里给 DHUers 授权\n" +
+                            "- 授权后回来重新打开这个开关\n\n" +
                             "如果你确定已经授权、只是这次没探测到，可以点「仍然开启」。",
                         fontSize = CdsType.body,
                         lineHeight = 20.sp,

@@ -14,7 +14,7 @@ android {
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "com.schedule.rachelding"
+        applicationId = "com.dhuers.app"
         minSdk = 26
         targetSdk = 36
         // 版本号来自 gradle.properties，别写死在这里，否则每改一次版本
@@ -202,9 +202,10 @@ tasks.matching { it.name.endsWith("PythonRequirements") }.configureEach {
 // ── APK 文件名 ────────────────────────────────────────────────────────────
 //
 // 默认产物是 app-release.apk，分发时看不出是什么 App。
-// 这里统一重命名为 SchedR-<version>-<buildType>.apk。
+// 这里统一重命名为 DHUers-<version>-<buildType>.apk。
 //
-// 只改文件名，不动 applicationId —— 否则已安装用户无法覆盖升级。
+// 独立 applicationId（com.dhuers.app）用于与原版 SchedR 并存安装，
+// 同时保留 namespace = "com.schedule.rachelding" 以稳定源码与 Manifest 组件类名。
 //
 // 用 androidComponents.onVariants 而不是已废弃的 archivesBaseName：
 // AGP 8 起 archivesBaseName 不再影响 APK 输出名，只对 AAR 有效。
@@ -213,7 +214,7 @@ androidComponents {
         variant.outputs.forEach { output ->
             val impl = output as? com.android.build.api.variant.impl.VariantOutputImpl
             impl?.outputFileName?.set(
-                "SchedR-${output.versionName.get()}-${variant.buildType}.apk"
+                "DHUers-${output.versionName.get()}-${variant.buildType}.apk"
             )
         }
     }

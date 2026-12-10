@@ -44,10 +44,14 @@ object WidgetClicks {
      * 找到当前启用的 launcher 入口组件。
      *
      * 依次尝试两个 alias，哪个 enabled 就用哪个；都不可用时回退 MainActivity。
+     * 注意：applicationId（context.packageName）与 Manifest 的 namespace（组件类名前缀）
+     * 可能不同，因此 ComponentName 第一个参数取 context.packageName，类名固定走 namespace。
      */
+    private const val COMPONENT_NAMESPACE = "com.schedule.rachelding"
+
     private fun resolveLauncherComponent(context: Context): android.content.ComponentName {
         val pkg = context.packageName
-        val candidates = listOf("$pkg.LauncherDefault", "$pkg.LauncherStar")
+        val candidates = listOf("$COMPONENT_NAMESPACE.LauncherDefault", "$COMPONENT_NAMESPACE.LauncherStar")
         val pm = context.packageManager
         for (cls in candidates) {
             val state = runCatching {
@@ -58,7 +62,7 @@ object WidgetClicks {
                 (state == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT && cls.endsWith("LauncherDefault"))
             if (usable) return android.content.ComponentName(pkg, cls)
         }
-        return android.content.ComponentName(pkg, "$pkg.MainActivity")
+        return android.content.ComponentName(pkg, "$COMPONENT_NAMESPACE.MainActivity")
     }
 
     /** 打开指定课程详情 */

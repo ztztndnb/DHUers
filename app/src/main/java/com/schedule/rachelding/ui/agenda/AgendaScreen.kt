@@ -301,6 +301,7 @@ fun AgendaScreen(
                 Spacer(Modifier.height(CdsSpace.xs))
                 QuickAppsSection(
                     viewModel = viewModel,
+                    baseUrl = state.settings.baseUrl,
                     epoch = state.quickAppsEpoch,
                     onAction = onQuickAction,
                 )
@@ -335,22 +336,14 @@ private fun AgendaHeader(
             .padding(top = CdsSpace.md, bottom = CdsSpace.sm),
     ) {
         // ── 品牌行 ────────────────────────────────────────────────
-        // 原来这里是「首页」两个大字，和底栏那个 label 完全重复。
-        // 换成 SchedR + 作者，行数不变，信息不重复。
+        // 顶部仅展示应用名称 DHUers，原作者署名完整保留在关于页与 README 中。
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "SchedR",
+                "DHUers",
                 fontSize = CdsType.display,
                 fontWeight = FontWeight.Bold,
                 color = InkDark,
                 letterSpacing = (-0.3).sp,
-            )
-            Spacer(Modifier.width(CdsSpace.sm))
-            Text(
-                "by RachelDing",
-                fontSize = CdsType.caption,
-                color = InkGray,
-                modifier = Modifier.padding(top = CdsSpace.sm),
             )
             Spacer(Modifier.weight(1f))
             if (inTerm) {

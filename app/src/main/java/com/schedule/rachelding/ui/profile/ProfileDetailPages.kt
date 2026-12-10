@@ -87,12 +87,11 @@ internal fun AboutPage(
         verticalArrangement = Arrangement.spacedBy(CdsSpace.sm),
     ) {
         Image(painterResource(R.drawable.ic_launcher_foreground), "课程表图标", Modifier.size(72.dp).clip(RoundedCornerShape(CdsRadius.xxl)).background(BrandGreenSoft))
-        Text("SchedR", fontSize = CdsType.display, fontWeight = FontWeight.Bold, color = InkDark)
+        Text("DHUers", fontSize = CdsType.display, fontWeight = FontWeight.Bold, color = InkDark)
         Text("版本 ${BuildConfig.VERSION_NAME}", color = InkGray, fontSize = CdsType.body)
-        // 作者署名：放在版本号下面，弱化颜色，
-        // 不与 App 名争主次。
+        // 原作者与上游来源署名：放在版本号下面，遵循 LICENSE 与 USE-POLICY.md。
         Text(
-            "作者 RachelDing",
+            "基于 SchedR (RachelDing) 修改",
             color = InkGray,
             fontSize = CdsType.body,
         )

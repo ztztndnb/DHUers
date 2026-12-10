@@ -134,7 +134,7 @@ fun LoginScreen(viewModel: MainViewModel) {
                 )
             }
             Spacer(Modifier.height(CdsSpace.md))
-            Text("SchedR", fontSize = CdsType.numLg, fontWeight = FontWeight.Bold, color = InkDark)
+            Text("DHUers", fontSize = CdsType.numLg, fontWeight = FontWeight.Bold, color = InkDark)
             Text("登录教务系统，导入本学期课表", fontSize = CdsType.body, color = InkMid)
             Spacer(Modifier.height(CdsSpace.xl))
 

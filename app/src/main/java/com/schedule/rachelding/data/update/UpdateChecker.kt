@@ -80,7 +80,7 @@ class UpdateChecker(
             val request = Request.Builder()
                 .url(manifestUrl)
                 .header("Accept", "application/json")
-                .header("User-Agent", "SchedR-android/$currentVersion")
+                .header("User-Agent", "DHUers-android/$currentVersion")
                 .build()
             val body = http.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {

@@ -61,7 +61,7 @@ import com.schedule.rachelding.ui.xuexitong.XuexitongNotificationPermissionEffec
 import com.schedule.rachelding.ui.xuexitong.XuexitongViewModel
 
 private enum class WelcomeStep(val label: String, val title: String, val subtitle: String) {
-    INTRO("欢迎", "欢迎使用 SchedR", "课程、日程与提醒，一站搞定"),
+    INTRO("欢迎", "欢迎使用 DHUers", "课程、日程与提醒，一站搞定"),
     TEACHING("教务", "连接教务账户", "使用学校教务系统的学号和密码，导入本学期课表。"),
     SERVICES("服务", "连接校园服务", "学习通账户单独管理，登录后可汇总作业、签到与课程公告。"),
     PREFERENCES("偏好", "按你的习惯看课表", "调整常用设置，之后也能在“我的”里修改。"),
@@ -313,7 +313,7 @@ private fun WelcomeBody(step: WelcomeStep, title: String, subtitle: String, isSe
 private fun WelcomeIntro() {
     IntroReveal(0, scale = true) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Image(painterResource(R.drawable.ic_app_logo), "SchedR App 图标", modifier = Modifier.size(128.dp))
+            Image(painterResource(R.drawable.ic_app_logo), "DHUers App 图标", modifier = Modifier.size(128.dp))
         }
     }
     IntroReveal(70) {

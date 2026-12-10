@@ -273,7 +273,7 @@ internal fun ProfileEditors(editor: String?, settings: AppSettings, start: Local
                         { url = it },
                         singleLine = false,
                         minLines = 3,
-                        placeholder = { Text("https://example.com/schedr.json") },
+                        placeholder = { Text("https://example.com/dhuers.json") },
                     )
                     Spacer(Modifier.height(CdsSpace.xs))
                     Text(

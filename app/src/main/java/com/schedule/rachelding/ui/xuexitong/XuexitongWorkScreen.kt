@@ -279,7 +279,7 @@ fun XuexitongWorkScreen(
                         item {
                             Spacer(Modifier.height(CdsSpace.hairline))
                             Text(
-                                "已按 SchedR 排版重新呈现 · 数据来自学习通",
+                                "已按 DHUers 排版重新呈现 | 数据来自学习通",
                                 fontSize = CdsType.caption,
                                 lineHeight = 14.sp,
                                 color = NoticeFaint,

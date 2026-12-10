@@ -76,6 +76,8 @@ import sh.calvin.reorderable.rememberReorderableLazyGridState
 @Composable
 internal fun QuickAppsSection(
     viewModel: MainViewModel,
+    /** 当前学校教务地址，用于按学校隐藏不适用的快捷入口 */
+    baseUrl: String,
     /** 外部（好友页）改过常用应用时 +1，用来触发重新读文件 */
     epoch: Int,
     onAction: (String) -> Unit,
@@ -84,11 +86,18 @@ internal fun QuickAppsSection(
     val store = remember(ctx) { QuickAppsStore(ctx) }
     var ids by remember(store) { mutableStateOf(store.load().ids) }
     var editing by remember { mutableStateOf(false) }
+    val visibleIds = remember(ids, baseUrl) { QuickAppsConfig.visibleFor(ids, baseUrl) }
+    var editIds by remember { mutableStateOf<List<String>>(emptyList()) }
 
     // 好友页加了「小文静」之后回到首页，这组格子还在组合里活着，
     // remember 不会重跑，所以靠 epoch 主动重读一次。
     LaunchedEffect(epoch) {
         if (!editing) ids = store.load().ids
+    }
+    LaunchedEffect(baseUrl) {
+        if (editing) {
+            editIds = editIds.filter { QuickAppId.isVisibleFor(it, baseUrl) }
+        }
     }
 
     // 好友快捷入口的显示名：friend:<id> → 昵称。
@@ -112,11 +121,18 @@ internal fun QuickAppsSection(
             TextButton(
                 onClick = {
                     if (editing) {
-                        // 退出编辑态才落盘：拖动过程中反复写文件没意义
-                        ids = QuickAppsConfig.sanitize(ids)
-                        store.save(ids)
+                        // 退出编辑态才落盘：拖动过程中反复写文件没意义。
+                        // 保留其它学校下被隐藏的旧条目，避免切换学校后丢失配置。
+                        val hiddenSaved = ids.filterNot { QuickAppId.isVisibleFor(it, baseUrl) }
+                        val savedVisible = QuickAppsConfig.sanitize(editIds)
+                        val merged = QuickAppsConfig.sanitize(savedVisible + hiddenSaved)
+                        ids = merged
+                        store.save(merged)
+                        editing = false
+                    } else {
+                        editIds = visibleIds
+                        editing = true
                     }
-                    editing = !editing
                 },
             ) {
                 Text(
@@ -130,35 +146,36 @@ internal fun QuickAppsSection(
 
         if (editing) {
             Text(
-                "点一下增减 · 按住格子拖动排序",
+                "点一下增减 | 按住格子拖动排序",
                 fontSize = CdsType.caption,
                 color = InkGray,
                 modifier = Modifier.padding(start = CdsSpace.hairline, bottom = CdsSpace.sm),
             )
             // 已选排在前面，顺序就是实际显示顺序；未选的跟在后面，只能点不能拖
+            val selectedSet = editIds.toSet()
             QuickAppsEditGrid(
-                order = ids + QuickAppId.ALL
-                    .filter { it !in ids.toSet() }
+                order = editIds + QuickAppId.availableFor(baseUrl)
+                    .filter { it !in selectedSet }
                     // 「回家」默认隐藏，开发者模式里打开才补进候选
                     .filter { it != QuickAppId.BACK_HOME ||
                         com.schedule.rachelding.data.local.DevFlagsState.showHome },
-                selected = ids.toSet(),
-                selectedCount = ids.size,
+                selected = selectedSet,
+                selectedCount = editIds.size,
                 labelOf = labelOf,
                 onToggle = { id ->
-                    ids = when {
-                        id in ids -> ids - id
-                        ids.size >= QuickAppsConfig.MAX -> ids
-                        else -> ids + id
+                    editIds = when {
+                        id in editIds -> editIds - id
+                        editIds.size >= QuickAppsConfig.MAX -> editIds
+                        else -> editIds + id
                     }
                 },
                 onReorder = { moved ->
                     // 只取「已选」那一段回写；未选区顺序不动
-                    ids = QuickAppsConfig.sanitize(moved.take(ids.size))
+                    editIds = QuickAppsConfig.sanitize(moved.take(editIds.size))
                 },
             )
         } else {
-            QuickAppsGrid(ids = ids, labelOf = labelOf, onTap = onAction)
+            QuickAppsGrid(ids = visibleIds, labelOf = labelOf, onTap = onAction)
         }
     }
 }

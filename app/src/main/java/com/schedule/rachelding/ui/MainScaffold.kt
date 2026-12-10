@@ -415,13 +415,17 @@ fun MainScaffold(viewModel: MainViewModel) {
         )
     }
 
-    // 候选固定按 QuickAppId.ALL 排，编辑态不会因为「当前顺序」而跳来跳去
-    val sheetCandidates = com.schedule.rachelding.data.local.QuickAppId.ALL
+    // 候选固定按 QuickAppId.availableFor 排，编辑态不会因为「当前顺序」而跳来跳去，
+    // 东华大学下自动隐藏电费、座位预约与调课通知。
+    val sheetCandidates = com.schedule.rachelding.data.local.QuickAppId
+        .availableFor(state.settings.baseUrl)
         // 「回家」默认隐藏；开发者模式打开后才进候选
         .filter { it != com.schedule.rachelding.data.local.QuickAppId.BACK_HOME ||
             com.schedule.rachelding.data.local.DevFlagsState.showHome }
         .map(sheetItemOf)
-    val sheetItems = sheetIds.map(sheetItemOf)
+    val sheetItems = sheetIds
+        .filter { com.schedule.rachelding.data.local.QuickAppId.isVisibleFor(it, state.settings.baseUrl) }
+        .map(sheetItemOf)
 
     // 学习页的学校与账号：只服务成绩/考试，与课表来源分开。
     // 解密一次就够，key 变化（切学校、换账号）才重算。
@@ -790,10 +794,18 @@ fun MainScaffold(viewModel: MainViewModel) {
         candidates = sheetCandidates,
         selectedIds = sheetIds.toSet(),
         onToggleTool = { id ->
-            // 只写工具栏自己的文件；首页「常用应用」不受影响（不是同步）
-            val next = com.schedule.rachelding.data.local.SheetToolsConfig.sanitize(
-                if (id in sheetIds) sheetIds - id else sheetIds + id,
+            // 只写工具栏自己的文件；首页「常用应用」不受影响（不是同步）。
+            // 优先保留当前学校下可见项，避免其它学校的隐藏项占满 MAX=8 导致新加工具被静默截断。
+            val visible = sheetIds.filter {
+                com.schedule.rachelding.data.local.QuickAppId.isVisibleFor(it, state.settings.baseUrl)
+            }
+            val hidden = sheetIds.filterNot {
+                com.schedule.rachelding.data.local.QuickAppId.isVisibleFor(it, state.settings.baseUrl)
+            }
+            val nextVisible = com.schedule.rachelding.data.local.SheetToolsConfig.sanitize(
+                if (id in visible) visible - id else visible + id,
             )
+            val next = com.schedule.rachelding.data.local.SheetToolsConfig.sanitize(nextVisible + hidden)
             sheetToolStore.save(next)
             sheetIds = next
         },
