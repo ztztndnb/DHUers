@@ -284,6 +284,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val schedule = listOfNotNull(currentCache?.takeIf { it.courses.isNotEmpty() }, cached)
             .maxWithOrNull(compareBy { schedule: CachedSchedule -> TermSpec(schedule.xnm, schedule.term).rank })
         val term = schedule?.let { TermSpec(it.xnm, it.term) } ?: calendarTerm
+        alignPeriodsWith(schedule)
+        s = container.settings.first()
+        com.dhuers.app.ui.theme.ThemePreference.mode =
+            com.dhuers.app.ui.theme.ThemeMode.of(s.themeMode)
+        com.dhuers.app.ui.theme.StylePreference.mode =
+            com.dhuers.app.ui.theme.StyleMode.of(s.styleMode)
+        applySettingsSideEffects(s)
         _state.update {
             it.copy(
                 bootstrapped = true,
@@ -297,8 +304,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (s.account.isNotBlank()) {
             SyncScheduler.ensure(getApplication())
         }
-        alignPeriodsWith(schedule)
-        reloadSettings()
         refreshWidgets()
     }
 
@@ -455,11 +460,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (saved.periodTimesJson.isNotBlank() && saved.periodTimes().size == 10) {
                 container.settings.setPeriodTimes(dhuDefaultPeriodTimes())
             }
-            // 若在初次欢迎引导中完成东华认证，需在更新 UI 状态前先落盘完成欢迎引导，
-            // 再通过单次原子更新同时提交最新设置与首同步状态，避免 AppRoot 经由 LoginScreen 闪烁
-            if (isInitialLogin && !_state.value.settings.welcomeCompleted) {
-                container.settings.completeWelcome()
-            }
+            // 保留 welcomeCompleted 原状态：若当前处于「初次设置」引导中，
+            // 同步进度与结果会留在 WelcomeScreen 的教务步骤内展示，让用户点击「下一步」
+            // 继续连接学习通与配置偏好，不再提前结束欢迎引导直接跳进首页。
             val freshSettings = container.settings.first()
             applySettingsSideEffects(freshSettings)
 
@@ -492,6 +495,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         logTo("获取失败：${outcome.message}")
                         _state.update {
                             it.copy(
+                                // CAS 认证已成功并保存会话，仅课表拉取失败；
+                                // 置 loggedIn=true，使「稍后同步 / 跳过进入」可正常继续后续步骤
+                                loggedIn = true,
                                 firstFetchActive = false,
                                 firstFetchFailed = true,
                                 loginError = outcome.message,
