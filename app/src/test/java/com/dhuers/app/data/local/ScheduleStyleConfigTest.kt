@@ -74,7 +74,7 @@ class ScheduleStyleConfigTest {
         assertEquals(16, dirty.cardCornerDp)
         assertEquals(0.60f, dirty.cardAlpha, 0.001f)
         assertEquals(1.15f, dirty.fontScale, 0.001f)
-        assertEquals(48, dirty.rowHeightDp)
+        assertEquals(36, dirty.rowHeightDp)
     }
 
     @Test

@@ -763,15 +763,17 @@ private fun LayoutTabContent(
     onCommitCurrentDraft: () -> Unit,
 ) {
     StyleSectionCard(title = "网格尺寸与线条") {
+        val minRow = ScheduleStyleConfig.MIN_ROW_HEIGHT_DP
+        val maxRow = ScheduleStyleConfig.MAX_ROW_HEIGHT_DP
         StyleSliderRow(
             label = "单节行高",
             valueText = "${draft.rowHeightDp} dp",
             value = draft.rowHeightDp.toFloat(),
-            valueRange = ScheduleStyleConfig.MIN_ROW_HEIGHT_DP.toFloat()..ScheduleStyleConfig.MAX_ROW_HEIGHT_DP.toFloat(),
-            steps = 8,
+            valueRange = minRow.toFloat()..maxRow.toFloat(),
+            steps = ((maxRow - minRow) / 4) - 1,
             brandAccent = brandAccent,
             onValueChange = { v ->
-                val snapped = (48 + ((v - 48f) / 4f).roundToInt() * 4).coerceIn(48, 84)
+                val snapped = (minRow + ((v - minRow) / 4f).roundToInt() * 4).coerceIn(minRow, maxRow)
                 onDraftChange(draft.copy(rowHeightDp = snapped))
             },
             onValueChangeFinished = onCommitCurrentDraft,

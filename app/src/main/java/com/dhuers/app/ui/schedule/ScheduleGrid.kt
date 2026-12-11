@@ -463,34 +463,38 @@ fun ScheduleGrid(
                             Modifier.fillMaxWidth().height(rowHeight),
                             contentAlignment = Alignment.Center,
                         ) {
+                            val compactAxis = style.rowHeightDp <= 44
                             if (style.showTimeAxis) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    // 节次号：主信息
+                                    // 节次号：行高紧凑时适当收小字号，防止 36dp 下裁切
                                     Text(
                                         "$p",
-                                        fontSize = 15.sp,
+                                        fontSize = if (compactAxis) 12.sp else 15.sp,
+                                        lineHeight = if (compactAxis) 13.sp else 17.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = InkDark,
                                     )
-                                    Spacer(Modifier.height(CdsSpace.hairline))
+                                    if (!compactAxis) {
+                                        Spacer(Modifier.height(CdsSpace.hairline))
+                                    }
                                     // 上课 / 下课时间紧凑排列
                                     Text(
                                         pt?.startText() ?: " ",
-                                        fontSize = 9.sp,
-                                        lineHeight = 10.sp,
+                                        fontSize = if (compactAxis) 8.sp else 9.sp,
+                                        lineHeight = if (compactAxis) 9.sp else 10.sp,
                                         color = InkMid,
                                     )
                                     Text(
                                         pt?.endText() ?: " ",
-                                        fontSize = 9.sp,
-                                        lineHeight = 10.sp,
+                                        fontSize = if (compactAxis) 8.sp else 9.sp,
+                                        lineHeight = if (compactAxis) 9.sp else 10.sp,
                                         color = InkGray,
                                     )
                                 }
                             } else {
                                 Text(
                                     "$p",
-                                    fontSize = 15.sp,
+                                    fontSize = if (compactAxis) 13.sp else 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = InkDark,
                                 )
@@ -567,6 +571,7 @@ fun ScheduleGrid(
                                         }
                                     }
                                 }
+                                val cardPadV = if (style.rowHeightDp <= 40) 2.dp else 3.dp
                                 // 非本周课程卡（置灰渲染，位于本周课程下层）
                                 inactiveCourses
                                     .filter {
@@ -577,9 +582,9 @@ fun ScheduleGrid(
                                     .forEach { course ->
                                         val clampedStart = course.startPeriod.coerceAtLeast(visibleRange.first)
                                         val clampedEnd = course.endPeriod.coerceAtMost(visibleRange.last)
-                                        val top = ((clampedStart - firstPeriod) * rowHeight.value).dp + 3.dp
+                                        val top = ((clampedStart - firstPeriod) * rowHeight.value).dp + cardPadV
                                         val cardHeight =
-                                            (((clampedEnd - clampedStart + 1) * rowHeight.value).dp - 6.dp)
+                                            (((clampedEnd - clampedStart + 1) * rowHeight.value).dp - cardPadV * 2)
                                                 .coerceAtLeast(18.dp)
                                         InactiveCourseCard(
                                             course = course,
@@ -603,9 +608,9 @@ fun ScheduleGrid(
                                     .forEach { course ->
                                         val clampedStart = course.startPeriod.coerceAtLeast(visibleRange.first)
                                         val clampedEnd = course.endPeriod.coerceAtMost(visibleRange.last)
-                                        val top = ((clampedStart - firstPeriod) * rowHeight.value).dp + 3.dp
+                                        val top = ((clampedStart - firstPeriod) * rowHeight.value).dp + cardPadV
                                         val cardHeight =
-                                            (((clampedEnd - clampedStart + 1) * rowHeight.value).dp - 6.dp)
+                                            (((clampedEnd - clampedStart + 1) * rowHeight.value).dp - cardPadV * 2)
                                                 .coerceAtLeast(18.dp)
                                         CourseCard(
                                             course = course,
@@ -629,9 +634,9 @@ fun ScheduleGrid(
                                     }
                                     val clampedStart = slot.start.coerceAtLeast(visibleRange.first)
                                     val clampedEnd = slot.end.coerceAtMost(visibleRange.last)
-                                    val top = ((clampedStart - firstPeriod) * rowHeight.value).dp + 3.dp
+                                    val top = ((clampedStart - firstPeriod) * rowHeight.value).dp + cardPadV
                                     val cardHeight =
-                                        (((clampedEnd - clampedStart + 1) * rowHeight.value).dp - 6.dp)
+                                        (((clampedEnd - clampedStart + 1) * rowHeight.value).dp - cardPadV * 2)
                                             .coerceAtLeast(18.dp)
                                     GhostCard(
                                         title = draft.label.ifBlank { "新建课程" },
@@ -902,7 +907,7 @@ private fun CourseCard(
                     // 调课块左右收至 6dp：角标不压文字，同时能放下两个字
                     .padding(
                         horizontal = if (course.isOneOff && !isPh) 6.dp else 4.dp,
-                        vertical = 4.dp,
+                        vertical = if (style.rowHeightDp <= 40) 2.dp else 4.dp,
                     ),
             )
             if (course.isOneOff && !isPh) {

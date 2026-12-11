@@ -90,7 +90,7 @@ data class ScheduleStyleConfig(
         const val MAX_CARD_ALPHA = 1.00f
         const val MIN_FONT_SCALE = 0.85f
         const val MAX_FONT_SCALE = 1.15f
-        const val MIN_ROW_HEIGHT_DP = 48
+        const val MIN_ROW_HEIGHT_DP = 36
         const val MAX_ROW_HEIGHT_DP = 84
     }
 }
