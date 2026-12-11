@@ -6,6 +6,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
+import com.dhuers.app.data.local.ScheduleStyleCodec
+import com.dhuers.app.data.local.ScheduleStyleConfig
+import com.dhuers.app.data.model.CourseBlock
+import kotlin.math.abs
 
 // ---------------- 动态主题状态（TimetableTheme 按 system dark 更新，全部组合期读取） ----------------
 private var themeDark by mutableStateOf(false)
@@ -200,23 +204,125 @@ private val COURSE_HUES = listOf(205f, 265f, 150f, 320f, 180f, 95f, 240f, 340f, 
  */
 val CoursePalettes: List<CoursePalette> get() = COURSE_HUES.map { macaron(it) }
 
+data class CoursePalettePreset(
+    val id: String,
+    val label: String,
+    val previewHexes: List<String>,
+)
+
+val COURSE_PALETTE_PRESETS: List<CoursePalettePreset> = listOf(
+    CoursePalettePreset("default", "跟随应用风格", listOf("#60A5FA", "#34D399", "#A78BFA", "#F472B6", "#FB923C")),
+    CoursePalettePreset("macaron", "柔和马卡龙", listOf("#FDA4AF", "#FCD34D", "#86EFAC", "#93C5FD", "#D8B4FE")),
+    CoursePalettePreset("morandi", "莫兰迪灰调", listOf("#B8A9A3", "#9FB1BC", "#A8B5A2", "#C7B299", "#B4A7BD")),
+    CoursePalettePreset("vivid", "鲜明糖果", listOf("#EF4444", "#F59E0B", "#10B981", "#3B82F6", "#8B5CF6")),
+    CoursePalettePreset("ocean", "静谧海雾", listOf("#06B6D4", "#0EA5E9", "#3B82F6", "#6366F1", "#14B8A6")),
+    CoursePalettePreset("warm", "暖秋大地", listOf("#EA580C", "#D97706", "#CA8A04", "#65A30D", "#DC2626")),
+)
+
+/** 单门课改色弹窗提供的 16 个精选基色（经 HSL 派生后深浅双模可读） */
+val COURSE_CUSTOM_COLOR_SWATCHES: List<String> = listOf(
+    "#EF4444", "#F97316", "#F59E0B", "#EAB308",
+    "#84CC16", "#22C55E", "#10B981", "#14B8A6",
+    "#06B6D4", "#0EA5E9", "#3B82F6", "#6366F1",
+    "#8B5CF6", "#A855F7", "#D946EF", "#EC4899",
+)
+
+fun palettePresetLabel(paletteId: String): String =
+    COURSE_PALETTE_PRESETS.firstOrNull { it.id == paletteId }?.label ?: "跟随应用风格"
+
+private val MACARON_HUES = listOf(350f, 20f, 45f, 80f, 130f, 165f, 195f, 220f, 250f, 280f, 310f, 330f)
+private val MORANDI_HUES = listOf(15f, 40f, 85f, 140f, 175f, 200f, 220f, 255f, 290f, 335f, 55f, 115f)
+private val VIVID_HUES = listOf(0f, 28f, 52f, 105f, 152f, 182f, 208f, 236f, 268f, 298f, 330f, 18f)
+private val OCEAN_HUES = listOf(165f, 176f, 186f, 195f, 204f, 212f, 220f, 228f, 236f, 245f, 254f, 155f)
+private val WARM_HUES = listOf(6f, 16f, 26f, 36f, 46f, 56f, 70f, 85f, 100f, 115f, 348f, 22f)
+
+private fun fixedPalette(
+    h: Float,
+    lightS: Float,
+    lightL: Float,
+    darkS: Float,
+    darkL: Float,
+    dark: Boolean,
+): CoursePalette = if (dark) {
+    CoursePalette(
+        container = Color.hsl(h, darkS, darkL),
+        title = Color.hsl(h, (darkS + 0.16f).coerceAtMost(0.82f), 0.78f),
+        body = Color.hsl(h, (darkS + 0.04f).coerceAtMost(0.68f), 0.64f),
+        dot = Color.hsl(h, (darkS + 0.18f).coerceAtMost(0.84f), 0.72f),
+    )
+} else {
+    CoursePalette(
+        container = Color.hsl(h, lightS, lightL),
+        title = Color.hsl(h, (lightS + 0.08f).coerceAtMost(0.76f), 0.33f),
+        body = Color.hsl(h, (lightS * 0.82f).coerceAtLeast(0.24f), 0.40f),
+        dot = Color.hsl(h, (lightS + 0.10f).coerceAtMost(0.80f), 0.42f),
+    )
+}
+
+fun coursePalettesFor(paletteId: String, dark: Boolean = themeDark): List<CoursePalette> = when (paletteId) {
+    "macaron" -> MACARON_HUES.map { fixedPalette(it, 0.58f, 0.89f, 0.38f, 0.23f, dark) }
+    "morandi" -> MORANDI_HUES.map { fixedPalette(it, 0.28f, 0.87f, 0.22f, 0.22f, dark) }
+    "vivid" -> VIVID_HUES.map { fixedPalette(it, 0.78f, 0.84f, 0.56f, 0.25f, dark) }
+    "ocean" -> OCEAN_HUES.map { fixedPalette(it, 0.56f, 0.87f, 0.42f, 0.23f, dark) }
+    "warm" -> WARM_HUES.map { fixedPalette(it, 0.60f, 0.87f, 0.42f, 0.23f, dark) }
+    else -> COURSE_HUES.map { if (dark) macaronDark(it) else macaronLight(it) }
+}
+
+/** 从 #RRGGBB 提取 HSL 色相与饱和度，再按当前明暗模式派生可读的 4 个语义色 */
+fun coursePaletteFromHex(hex: String, dark: Boolean = themeDark): CoursePalette? {
+    val norm = ScheduleStyleCodec.normalizeHexColor(hex) ?: return null
+    val r = norm.substring(1, 3).toInt(16) / 255f
+    val g = norm.substring(3, 5).toInt(16) / 255f
+    val b = norm.substring(5, 7).toInt(16) / 255f
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val delta = max - min
+    val l = (max + min) / 2f
+    val s = if (delta == 0f) 0f else delta / (1f - abs(2f * l - 1f))
+    val h = when {
+        delta == 0f -> 0f
+        max == r -> 60f * (((g - b) / delta) % 6f)
+        max == g -> 60f * (((b - r) / delta) + 2f)
+        else -> 60f * (((r - g) / delta) + 4f)
+    }.let { if (it < 0f) it + 360f else it }.coerceIn(0f, 360f)
+
+    val lightS = (s * 0.72f).coerceIn(0.24f, 0.72f)
+    val darkS = (s * 0.56f).coerceIn(0.20f, 0.56f)
+    return fixedPalette(h, lightS, 0.88f, darkS, 0.23f, dark)
+}
+
 /**
- * 按学期课程表分配颜色：同一周内出现的两门不同课程绝不撞色（贪心选第一个不冲突色）。
+ * 按学期课程表分配颜色：优先应用单门课自定义颜色，其余同一周内出现的不同课程贪心避开同色。
  * 排序保证分配结果稳定，同名课跨页面/周次同色。
  */
-fun paletteMapForCourses(courses: List<com.dhuers.app.data.model.CourseBlock>): Map<String, CoursePalette> {
+fun paletteMapForCourses(
+    courses: List<CourseBlock>,
+    style: ScheduleStyleConfig = ScheduleStyleConfig(),
+    dark: Boolean = themeDark,
+): Map<String, CoursePalette> {
+    val palettes = coursePalettesFor(style.paletteId, dark)
     val byName = courses.groupBy { it.name }
+    val weeksByName = byName.mapValues { (_, list) ->
+        buildSet { list.forEach { addAll(it.weeks) } }
+    }
+    val sortedNames = byName.keys.sorted()
     val result = linkedMapOf<String, CoursePalette>()
-    byName.keys.sorted().forEach { name ->
-        val weeks = byName[name]!!.fold(emptySet<Int>()) { a, b -> a + b.weeks }
-        val used = mutableSetOf<Int>()
-        result.forEach { (other, pal) ->
-            val otherWeeks = byName[other]!!.fold(emptySet<Int>()) { a, b -> a + b.weeks }
-            if (otherWeeks.intersect(weeks).isNotEmpty()) used += CoursePalettes.indexOf(pal)
+    val assignedIndex = hashMapOf<String, Int>()
+    sortedNames.forEach { name ->
+        val custom = style.courseColors[name]?.let { coursePaletteFromHex(it, dark) }
+        if (custom != null) {
+            result[name] = custom
+            return@forEach
         }
-        val fallback = ((byName.keys.sorted().indexOf(name) % CoursePalettes.size) + CoursePalettes.size) % CoursePalettes.size
-        val idx = (0 until CoursePalettes.size).firstOrNull { it !in used } ?: fallback
-        result[name] = CoursePalettes[idx]
+        val weeks = weeksByName[name].orEmpty()
+        val used = mutableSetOf<Int>()
+        assignedIndex.forEach { (other, idx) ->
+            if (weeksByName[other].orEmpty().intersect(weeks).isNotEmpty()) used += idx
+        }
+        val fallback = ((sortedNames.indexOf(name) % palettes.size) + palettes.size) % palettes.size
+        val idx = (0 until palettes.size).firstOrNull { it !in used } ?: fallback
+        assignedIndex[name] = idx
+        result[name] = palettes[idx]
     }
     return result
 }
