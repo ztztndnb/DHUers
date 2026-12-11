@@ -97,8 +97,9 @@ fun LoginScreen(viewModel: MainViewModel) {
                 TextButton(onClick = { viewModel.reopenWelcome() }, enabled = !state.loginBusy) {
                     Text("欢迎与初次设置", fontSize = CdsType.bodySm, color = InkMid)
                 }
+                // 避免冷启动登录页按钮文案含「跳过」，防止全局开屏跳广告规则误点进入访客模式
                 TextButton(onClick = { viewModel.enterGuestMode() }, enabled = !state.loginBusy) {
-                    Text("跳过登录", fontSize = CdsType.bodySm, color = InkGray)
+                    Text("暂不登录", fontSize = CdsType.bodySm, color = InkGray)
                 }
             }
             Spacer(Modifier.height(CdsSpace.xs))

@@ -258,7 +258,8 @@ private fun WelcomeLayout(
                 }
             }
             Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {
-                if (skip != null) TextButton(onClick = skip) { Text("暂时跳过", color = InkMid) }
+                // 避免冷启动首屏按钮文案含「跳过」，防止 GKD / 李跳跳等全局开屏跳广告规则误点
+                if (skip != null) TextButton(onClick = skip) { Text("稍后设置", color = InkMid) }
                 else {
                     val hint = when {
                         servicePage -> "可以稍后登录"
