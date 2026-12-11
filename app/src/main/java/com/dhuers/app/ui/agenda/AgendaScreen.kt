@@ -301,7 +301,6 @@ fun AgendaScreen(
                 Spacer(Modifier.height(CdsSpace.xs))
                 QuickAppsSection(
                     viewModel = viewModel,
-                    baseUrl = state.settings.baseUrl,
                     epoch = state.quickAppsEpoch,
                     onAction = onQuickAction,
                 )

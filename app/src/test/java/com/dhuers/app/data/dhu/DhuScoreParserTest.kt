@@ -1,6 +1,6 @@
 package com.dhuers.app.data.dhu
 
-import com.dhuers.app.data.UrpRepository
+import com.dhuers.app.data.model.ScoreItem
 import com.dhuers.app.ui.study.dhuScoreStatsOf
 import com.dhuers.app.ui.study.termKey
 import com.dhuers.app.ui.study.termLabel
@@ -90,13 +90,13 @@ class DhuScoreParserTest {
     @Test
     fun dhuScoreStatsComputesWeightedGpaEarnedCreditAndExclusions() {
         val items = listOf(
-            UrpRepository.ScoreItem("形势与政策（3）", "87", "0.5", "", "必修课 / 不计绩点", "", "20262027学年第一学期", ""),
-            UrpRepository.ScoreItem("高等数学", "90", "4", "4.00", "必修课", "", "20262027学年第一学期", ""),
-            UrpRepository.ScoreItem("数据科学技术", "80", "2", "3.00", "选修课", "", "20262027学年第一学期", ""),
-            UrpRepository.ScoreItem("物理实验", "55", "1", "0.00", "必修课", "", "20262027学年第一学期", ""),
-            UrpRepository.ScoreItem("毕业实习", "合格", "2", "", "必修课 / 不计绩点", "", "20262027学年第一学期", ""),
-            UrpRepository.ScoreItem("劳动实践", "合格", "1", "", "选修课 / 不计绩点 / 不计学分", "", "20262027学年第一学期", ""),
-            UrpRepository.ScoreItem("体育测试", "不合格", "1", "", "必修课 / 不计绩点", "", "20262027学年第一学期", ""),
+            ScoreItem("形势与政策（3）", "87", "0.5", "", "必修课 / 不计绩点", "", "20262027学年第一学期", ""),
+            ScoreItem("高等数学", "90", "4", "4.00", "必修课", "", "20262027学年第一学期", ""),
+            ScoreItem("数据科学技术", "80", "2", "3.00", "选修课", "", "20262027学年第一学期", ""),
+            ScoreItem("物理实验", "55", "1", "0.00", "必修课", "", "20262027学年第一学期", ""),
+            ScoreItem("毕业实习", "合格", "2", "", "必修课 / 不计绩点", "", "20262027学年第一学期", ""),
+            ScoreItem("劳动实践", "合格", "1", "", "选修课 / 不计绩点 / 不计学分", "", "20262027学年第一学期", ""),
+            ScoreItem("体育测试", "不合格", "1", "", "必修课 / 不计绩点", "", "20262027学年第一学期", ""),
         )
 
         val stats = dhuScoreStatsOf(items)
@@ -123,10 +123,10 @@ class DhuScoreParserTest {
     @Test
     fun dhuScoreStatsCountsSingleCharacterGradeLabelsAsPass() {
         val items = listOf(
-            UrpRepository.ScoreItem("艺术导论", "优", "2", "", "通识课 / 不计绩点", "", "20262027学年第一学期", ""),
-            UrpRepository.ScoreItem("工程训练", "良", "1.5", "", "必修课 / 不计绩点", "", "20262027学年第一学期", ""),
-            UrpRepository.ScoreItem("体育专项", "中", "1", "", "必修课 / 不计绩点", "", "20262027学年第一学期", ""),
-            UrpRepository.ScoreItem("创新实践", "不及格", "1", "", "选修课 / 不计绩点", "", "20262027学年第一学期", ""),
+            ScoreItem("艺术导论", "优", "2", "", "通识课 / 不计绩点", "", "20262027学年第一学期", ""),
+            ScoreItem("工程训练", "良", "1.5", "", "必修课 / 不计绩点", "", "20262027学年第一学期", ""),
+            ScoreItem("体育专项", "中", "1", "", "必修课 / 不计绩点", "", "20262027学年第一学期", ""),
+            ScoreItem("创新实践", "不及格", "1", "", "选修课 / 不计绩点", "", "20262027学年第一学期", ""),
         )
         val stats = dhuScoreStatsOf(items)
         assertEquals(3, stats.passCount)

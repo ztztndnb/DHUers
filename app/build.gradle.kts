@@ -5,7 +5,6 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.chaquopy)
 }
 
 android {
@@ -24,8 +23,7 @@ android {
 
 
         ndk {
-            // debug 保留 x86_64 以便跑模拟器；release 只发 arm64-v8a 真机包。
-            // 单 ABI 能省掉一整份 Python 运行时 + OpenSSL（约 20 MB）。
+            // debug 保留 x86_64 以便跑模拟器；release 只发 arm64-v8a 真机包以控制体积。
             // （不能和 splits.abi 同时配置，AGP 会直接报冲突，所以这里按 task 名动态选。）
             val isRelease = gradle.startParameter.taskNames.any { it.contains("Release") }
             abiFilters.addAll(
@@ -92,26 +90,6 @@ kotlin {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
-
-// 内嵌 Python 运行时 + new-school-sdk（OpenSSL TLS 指纹可通过教务系统登录）
-// vendored MIT SDK 剔除了本校适配不使用的验证码识别模型，许可见 vendor/。
-chaquopy {
-    defaultConfig {
-        // buildPython 属于 PythonExtension（即 defaultConfig），不能放在 chaquopy 根上。
-        // 必须显式给出解释器路径，否则插件只按 version 去 PATH 找，找不到就报错。
-        buildPython(
-            System.getenv("CHAQUOPY_PYTHON")
-                ?: "C:/Users/woshi/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/python.exe"
-        )
-        version = "3.12"
-        // 不装任何第三方包：URP 适配层用同目录的 requests.py（标准库实现）
-        // 和标准库 json/re/hashlib，构建期无需访问 PyPI。
-    }
-}
-
-// （若启用 splits.abi，需在此处用 androidComponents 区分各 ABI 的 versionCode，
-//  避免相同 versionCode 跨 ABI 时包管理器报冲突。当前走"按 buildType 选 ABI"路线，
-//  单 ABI 不需要 versionCode 偏移。）
 
 dependencies {
     implementation(libs.androidx.core.ktx)

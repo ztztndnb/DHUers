@@ -1,6 +1,6 @@
 package com.dhuers.app.data.dhu
 
-import com.dhuers.app.data.UrpRepository
+import com.dhuers.app.data.model.ExamItem
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -23,7 +23,7 @@ object DhuExamParser {
      * @param rawJson 教务考场查询接口返回的原始 JSON 字符串
      * @param termLabel 正考条目展示的学期标签（补考条目固定标记为「补考」）
      */
-    fun parseExamResponseJson(rawJson: String, termLabel: String = ""): List<UrpRepository.ExamItem> {
+    fun parseExamResponseJson(rawJson: String, termLabel: String = ""): List<ExamItem> {
         val root = JSONObject(rawJson)
         val arr = root.optJSONArray("aaData") ?: return emptyList()
         return buildList {
@@ -38,7 +38,7 @@ object DhuExamParser {
                 val isMakeup = !row.isNull("BKXQ") && optCleanString(row, "BKXQ").isNotEmpty()
                 val timeText = listOf(dateText, timeRange).filter { it.isNotEmpty() }.joinToString(" ")
                 add(
-                    UrpRepository.ExamItem(
+                    ExamItem(
                         course = if (isMakeup) "${baseCourse}（补考）" else baseCourse,
                         timeText = timeText,
                         place = place,

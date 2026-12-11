@@ -71,16 +71,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.dhuers.app.data.FriendFetcher
 import com.dhuers.app.data.FriendShare
-import com.dhuers.app.data.local.Crypto
 import com.dhuers.app.data.local.Friend
 import com.dhuers.app.data.local.FriendsStore
 import com.dhuers.app.data.local.QuickAppId
 import com.dhuers.app.data.local.QuickAppsConfig
 import com.dhuers.app.data.local.QuickAppsStore
 import com.dhuers.app.data.local.SCHOOL_PRESETS
-import com.dhuers.app.data.local.SchoolPreset
 import com.dhuers.app.data.model.CourseBlock
 import com.dhuers.app.data.model.PeriodTime
 import com.dhuers.app.ui.common.SyncSystemBarIcons
@@ -160,7 +157,6 @@ fun FriendsScreen(
     // 哪些好友被放进了首页「常用应用」
     val quickApps = remember { QuickAppsStore(ctx) }
     var pinnedIds by remember { mutableStateOf(quickApps.load().ids.toSet()) }
-    var adding by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Friend?>(null) }
     var menuFor by remember { mutableStateOf<Friend?>(null) }
     var addMenu by remember { mutableStateOf(false) }
@@ -251,10 +247,6 @@ fun FriendsScreen(
                 myCourses = myAllCourses,
                 myAdjustments = myAdjustments,
                 myHidden = myHidden,
-                onRefresh = { updated ->
-                    store.upsert(updated)
-                    friends = store.list()
-                },
             )
         } else {
             Column(
@@ -277,7 +269,7 @@ fun FriendsScreen(
                 )
                 Spacer(Modifier.height(CdsSpace.sm))
                 if (friends.isEmpty()) {
-                    EmptyFriends { adding = true }
+                    EmptyFriends { addMenu = true }
                 } else {
                     friends.forEachIndexed { index, f ->
                         FriendRow(
@@ -308,7 +300,6 @@ fun FriendsScreen(
 
     if (addMenu) {
         AddMenuDialog(
-            onAccount = { addMenu = false; adding = true },
             onImport = { addMenu = false; importing = true },
             onShare = {
                 addMenu = false
@@ -344,19 +335,6 @@ fun FriendsScreen(
                 importing = false
                 detailId = f.id
             },
-        )
-    }
-
-    if (adding) {
-        AddFriendDialog(
-            onDismiss = { adding = false },
-            onAdded = { f ->
-                store.upsert(f)
-                friends = store.list()
-                adding = false
-                detailId = f.id
-            },
-            scope = scope,
         )
     }
 
@@ -565,9 +543,7 @@ private fun FriendDetail(
     myCourses: List<CourseBlock> = emptyList(),
     myAdjustments: List<com.dhuers.app.data.model.CourseAdjustment> = emptyList(),
     myHidden: Set<String> = emptySet(),
-    onRefresh: (Friend) -> Unit,
 ) {
-    val ctx = LocalContext.current
     var freeTimeOpen by remember(friend.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val pageCount = termWeeks.coerceAtLeast(1)
@@ -578,17 +554,8 @@ private fun FriendDetail(
         if (pagerState.currentPage != target) pagerState.scrollToPage(target)
     }
     val week = pagerState.currentPage + 1
-    // 她的作息优先，没抓到就回落到我自己的
+    // 好友的作息优先，没附带就回落到我自己的
     val herPt = if (friend.periodTimes.isNotEmpty()) friend.periodTimes else periodTimes
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var okHint by remember { mutableStateOf(false) }
-    LaunchedEffect(okHint) {
-        if (okHint) {
-            delay(1600)
-            okHint = false
-        }
-    }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -614,77 +581,6 @@ private fun FriendDetail(
                     }
                 },
                 onOpenFreeTime = { freeTimeOpen = true },
-            )
-            Box(
-                Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(CdsRadius.xl))
-                    .clickable(enabled = !busy) {
-                        val pwd = runCatching { Crypto.decrypt(friend.passwordEnc) }.getOrNull()
-                        if (pwd.isNullOrBlank()) {
-                            error = "这是导入的课表，没有密码，抓不了新的。" +
-                                "需要最新课表就让对方再分享一次。"
-                            return@clickable
-                        }
-                        busy = true
-                        error = null
-                        scope.launch {
-                            FriendFetcher.fetch(
-                                ctx, friend.baseUrl, friend.account, pwd,
-                                friend.code, friend.nickname,
-                            ).onSuccess { fresh ->
-                                busy = false
-                                okHint = true
-                                onRefresh(fresh.copy(id = friend.id))
-                            }.onFailure {
-                                busy = false
-                                error = it.message
-                            }
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (busy) {
-                    androidx.compose.material3.CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = BrandGreen,
-                    )
-                } else {
-                    Icon(
-                        CdsIcons.Refresh, "刷新课表",
-                        tint = BrandGreen,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-
-        if (busy) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = CdsSpace.lg, vertical = CdsSpace.xs)) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(2.dp),
-                    color = BrandGreen,
-                    trackColor = BrandGreen.copy(alpha = 0.12f),
-                )
-                Spacer(Modifier.height(CdsSpace.xs))
-                Text("正在获取她的课表…", fontSize = CdsType.caption, color = InkGray)
-            }
-        }
-        error?.let {
-            Text(
-                it,
-                fontSize = CdsType.caption,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = CdsSpace.xs),
-            )
-        }
-        if (okHint) {
-            Text(
-                "已更新",
-                fontSize = CdsType.caption,
-                color = BrandGreen,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = CdsSpace.xs),
             )
         }
 
@@ -850,141 +746,11 @@ private fun SegChip(text: String, selected: Boolean, onClick: () -> Unit) {
 private fun schoolNameOf(baseUrl: String): String =
     SCHOOL_PRESETS.firstOrNull {
         it.baseUrl.trimEnd('/').equals(baseUrl.trimEnd('/'), ignoreCase = true)
-    }?.name ?: "未知学校"
+    }?.name ?: "东华大学"
 
-@Composable
-private fun AddFriendDialog(
-    onDismiss: () -> Unit,
-    onAdded: (Friend) -> Unit,
-    scope: CoroutineScope,
-) {
-    var school by remember { mutableStateOf<SchoolPreset?>(SCHOOL_PRESETS.firstOrNull()) }
-    var account by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var nickname by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val ctx = LocalContext.current
-
-    Dialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        properties = DialogProperties(
-            decorFitsSystemWindows = false,
-            usePlatformDefaultWidth = false,
-        ),
-    ) {
-        SyncSystemBarIcons()
-        val enter = remember { Animatable(if (CdsReduceMotion.enabled) 0f else 1f) }
-        LaunchedEffect(Unit) {
-            enter.animateTo(1f, tween(CdsMotion.durBase, easing = CdsMotion.EaseOut))
-        }
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = CdsSpace.xl)
-                .graphicsLayer {
-                    val p = enter.value
-                    alpha = p
-                    val s = 0.96f + 0.04f * p
-                    scaleX = s
-                    scaleY = s
-                }
-                .clip(RoundedCornerShape(CdsRadius.composer))
-                .background(CardWhite).cdsTopHighlight()
-                .border(0.5.dp, Hairline, RoundedCornerShape(CdsRadius.composer))
-                .padding(CdsSpace.lg),
-        ) {
-            Text("添加好友", fontSize = CdsType.title, fontWeight = FontWeight.Bold, color = InkDark)
-            Spacer(Modifier.height(CdsSpace.xs))
-            Text(
-                "用对方的教务账号登录一次，把他这学期的课表抓回来",
-                fontSize = CdsType.caption,
-                color = InkGray,
-            )
-            Spacer(Modifier.height(CdsSpace.md))
-
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CdsSpace.sm)) {
-                SCHOOL_PRESETS.forEach { p ->
-                    SegChip(p.short.ifBlank { p.name }, school == p) { school = p }
-                }
-            }
-            Spacer(Modifier.height(CdsSpace.sm))
-
-            FriendField(account, { account = it }, "学号")
-            Spacer(Modifier.height(CdsSpace.sm))
-            FriendField(password, { password = it }, "密码", password = true)
-            Spacer(Modifier.height(CdsSpace.sm))
-            FriendField(nickname, { nickname = it }, "昵称（可空，默认用学号）")
-            Spacer(Modifier.height(CdsSpace.sm))
-            FriendField(code, { code = it.uppercase() }, "对方好友码（可空）")
-
-            error?.let {
-                Spacer(Modifier.height(CdsSpace.sm))
-                Text(it, fontSize = CdsType.caption, color = MaterialTheme.colorScheme.error)
-            }
-
-            Spacer(Modifier.height(CdsSpace.md))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { if (!busy) onDismiss() }) {
-                    Text("取消", color = InkMid)
-                }
-                TextButton(
-                    enabled = !busy && account.isNotBlank() && password.isNotBlank(),
-                    onClick = {
-                        val s = school ?: return@TextButton
-                        busy = true
-                        error = null
-                        scope.launch {
-                            FriendFetcher.fetch(
-                                ctx, s.baseUrl, account.trim(), password, code, nickname,
-                            )
-                                .onSuccess {
-                                    busy = false
-                                    onAdded(it)
-                                }.onFailure {
-                                    busy = false
-                                    error = it.message
-                                }
-                        }
-                    },
-                ) {
-                    Text(
-                        if (busy) "正在登录…" else "添加",
-                        color = if (busy) InkGray else BrandGreen,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FriendField(
-    value: String,
-    onChange: (String) -> Unit,
-    label: String,
-    password: Boolean = false,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        label = { Text(label, fontSize = CdsType.caption, color = InkMid) },
-        singleLine = true,
-        shape = RoundedCornerShape(com.dhuers.app.ui.theme.cds.CdsRadius.xl),
-        visualTransformation = if (password) PasswordVisualTransformation()
-        else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = if (password) KeyboardType.Password else KeyboardType.Text,
-        ),
-        modifier = Modifier.fillMaxWidth(),
-    )
-}
-
-/** 「＋」点的菜单：三条入口。 */
+/** 「＋」点的菜单：导入或分享课表。 */
 @Composable
 private fun AddMenuDialog(
-    onAccount: () -> Unit,
     onImport: () -> Unit,
     onShare: () -> Unit,
     onDismiss: () -> Unit,
@@ -1018,7 +784,6 @@ private fun AddMenuDialog(
                 .padding(vertical = CdsSpace.xs),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            MenuAction("用对方教务账号添加", BrandGreen, onAccount)
             MenuAction("导入好友分享的课表", BrandGreen, onImport)
             MenuAction("分享我的课表", BrandGreen, onShare)
             MenuAction("取消", InkGray, onDismiss)
@@ -1257,7 +1022,14 @@ private fun RenameDialog(current: String, onDismiss: () -> Unit, onConfirm: (Str
         ) {
             Text("改昵称", fontSize = CdsType.title, fontWeight = FontWeight.Bold, color = InkDark)
             Spacer(Modifier.height(CdsSpace.sm))
-            FriendField(name, { name = it }, "昵称")
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("昵称", fontSize = CdsType.caption, color = InkMid) },
+                singleLine = true,
+                shape = RoundedCornerShape(CdsRadius.xl),
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(Modifier.height(CdsSpace.md))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text("取消", color = InkMid) }

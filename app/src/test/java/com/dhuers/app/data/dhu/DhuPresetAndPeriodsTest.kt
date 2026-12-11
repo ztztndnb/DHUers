@@ -4,9 +4,8 @@ import com.dhuers.app.data.local.AppSettings
 import com.dhuers.app.data.local.DEFAULT_BASE_URL
 import com.dhuers.app.data.local.DHU_BASE_URL
 import com.dhuers.app.data.local.SCHOOL_PRESETS
-import com.dhuers.app.data.local.URP_BASE_URL
-import com.dhuers.app.data.local.WZZY_BASE_URL
 import com.dhuers.app.data.local.isDhuBaseUrl
+import com.dhuers.app.data.local.normalizeDhuBaseUrl
 import com.dhuers.app.data.local.schoolSourceLabel
 import com.dhuers.app.data.model.dhuDefaultPeriodTimes
 import kotlinx.serialization.builtins.ListSerializer
@@ -19,24 +18,33 @@ import org.junit.Test
 class DhuPresetAndPeriodsTest {
 
     @Test
-    fun dhuPresetIsFirstAndDefault() {
+    fun dhuPresetIsOnlyAndDefault() {
         assertEquals("https://jwgl.dhu.edu.cn/dhu", DHU_BASE_URL)
         assertEquals(DHU_BASE_URL, DEFAULT_BASE_URL)
+        assertEquals(1, SCHOOL_PRESETS.size)
         assertEquals("东华大学", SCHOOL_PRESETS.first().name)
         assertEquals("DHU", SCHOOL_PRESETS.first().short)
         assertEquals("DONGHUA UNIVERSITY", SCHOOL_PRESETS.first().english)
-        assertTrue(SCHOOL_PRESETS.any { it.short == "URP" && it.baseUrl == "https://jwxs.tiangong.edu.cn" })
-        assertTrue(SCHOOL_PRESETS.any { it.short == "金智" })
         assertTrue(isDhuBaseUrl("https://jwgl.dhu.edu.cn/dhu"))
         assertTrue(isDhuBaseUrl("https://jwgl.dhu.edu.cn/dhu/"))
         assertTrue(isDhuBaseUrl("https://dhu.edu.cn"))
         assertTrue(isDhuBaseUrl("  https://JWGL.DHU.EDU.CN/dhu  "))
-        assertFalse(isDhuBaseUrl(URP_BASE_URL))
+        assertFalse(isDhuBaseUrl("https://jwxs.tiangong.edu.cn"))
+        assertFalse(isDhuBaseUrl("http://222.217.195.24:805/wzzyjw"))
         assertFalse(isDhuBaseUrl("https://notdhu.edu.cn"))
         assertFalse(isDhuBaseUrl("https://evil.com/?q=dhu.edu.cn"))
         assertFalse(isDhuBaseUrl("https://dhu.edu.cn.evil.com"))
         assertFalse(isDhuBaseUrl("://malformed uri"))
         assertFalse(isDhuBaseUrl(""))
+    }
+
+    @Test
+    fun legacyNonDhuBaseUrlsNormalizeToDhu() {
+        assertEquals(DHU_BASE_URL, normalizeDhuBaseUrl(null))
+        assertEquals(DHU_BASE_URL, normalizeDhuBaseUrl(""))
+        assertEquals(DHU_BASE_URL, normalizeDhuBaseUrl("https://jwxs.tiangong.edu.cn"))
+        assertEquals(DHU_BASE_URL, normalizeDhuBaseUrl("http://222.217.195.24:805/wzzyjw"))
+        assertEquals("https://jwgl.dhu.edu.cn/dhu", normalizeDhuBaseUrl("  https://jwgl.dhu.edu.cn/dhu  "))
     }
 
     @Test
@@ -65,27 +73,21 @@ class DhuPresetAndPeriodsTest {
     }
 
     @Test
-    fun appSettingsPeriodTimesKeeps13ForDhuAndCaps10ForUrp() {
+    fun appSettingsPeriodTimesKeeps13Periods() {
         val dhuSettings = AppSettings(baseUrl = DHU_BASE_URL, periodTimesJson = "")
         assertEquals(13, dhuSettings.periodTimes().size)
         assertEquals("21:20", dhuSettings.periodTimes().last().endText())
-
-        val urpSettings = AppSettings(baseUrl = URP_BASE_URL, periodTimesJson = "")
-        assertEquals(10, urpSettings.periodTimes().size)
 
         val serialized13 = Json.encodeToString(
             ListSerializer(com.dhuers.app.data.model.PeriodTime.serializer()),
             dhuDefaultPeriodTimes(),
         )
         assertEquals(13, AppSettings(baseUrl = DHU_BASE_URL, periodTimesJson = serialized13).periodTimes().size)
-        assertEquals(10, AppSettings(baseUrl = URP_BASE_URL, periodTimesJson = serialized13).periodTimes().size)
     }
 
     @Test
-    fun schoolSourceLabelMatchesSchoolBackend() {
+    fun schoolSourceLabelReturnsDhu() {
         assertEquals("东华大学本科教务", schoolSourceLabel(DHU_BASE_URL))
         assertEquals("东华大学本科教务", schoolSourceLabel("https://jwgl.dhu.edu.cn/dhu/studenthome.jsp"))
-        assertEquals("梧州职业学院教务（金智）", schoolSourceLabel(WZZY_BASE_URL))
-        assertEquals("URP 教务系统", schoolSourceLabel(URP_BASE_URL))
     }
 }

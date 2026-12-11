@@ -288,10 +288,9 @@ fun MainScaffold(viewModel: MainViewModel) {
     //
     // 菜鸟/京东/小红书不要。
     var showFriends by remember { mutableStateOf(false) }
-    var showPower by remember { mutableStateOf(false) }
-    /** 快递（码上取）覆盖层：和电费/座位同一套 EmilRoute 入场 */
+    /** 快递（码上取）覆盖层：使用 EmilRoute 入场 */
     var showExpress by remember { mutableStateOf(false) }
-    /** 作业覆盖层：和电费/座位同一套 EmilRoute 入场 */
+    /** 作业覆盖层：使用 EmilRoute 入场 */
     var showHomework by remember { mutableStateOf(false) }
     var homeworkFocus by remember { mutableStateOf<String?>(null) }
     var homeworkAutoOpen by remember { mutableStateOf(false) }
@@ -328,10 +327,6 @@ fun MainScaffold(viewModel: MainViewModel) {
     }
     /** 从常用应用点好友快捷入口时，要直接落在那个人的课表 */
     var pendingFriendId by remember { mutableStateOf<String?>(null) }
-    /** 座位预约（学习通）覆盖层 */
-    var showSeat by remember { mutableStateOf(false) }
-    /** 空闲教室覆盖层：和座位/作业/快递同一套 EmilRoute 入场 */
-    var showFreeClassroom by remember { mutableStateOf(false) }
 
     // ── 上滑工具栏
     //
@@ -362,12 +357,8 @@ fun MainScaffold(viewModel: MainViewModel) {
             Q.KAOYAN -> viewModel.openStudy(3)
             Q.BACK_HOME -> if (com.dhuers.app.data.local.DevFlagsState.showHome) viewModel.openStudy(4)
             Q.UJING -> viewModel.setTab(2)
-            Q.NOTICES -> viewModel.requestOpenNotices()
             Q.FRIENDS -> showFriends = true
-            Q.POWER -> showPower = true
-            Q.SEAT -> showSeat = true
             Q.EXPRESS -> showExpress = true
-            Q.FREE_CLASSROOM -> showFreeClassroom = true
             Q.HOMEWORK -> {
                 homeworkFocus = null
                 homeworkAutoOpen = false
@@ -391,19 +382,15 @@ fun MainScaffold(viewModel: MainViewModel) {
         val Q = com.dhuers.app.data.local.QuickAppId
         val hint = when (id) {
             Q.TIMETABLE -> "回到本周课表"
-            Q.GRADES -> "期末成绩 · 绩点"
+            Q.GRADES -> "期末成绩 / 绩点"
             Q.EXAMS -> "考试安排与倒计时"
-            Q.HOMEWORK -> "未交作业 · 截止提醒"
-            Q.UJING -> "饮水 · 吹风 · 洗衣"
+            Q.HOMEWORK -> "未交作业 / 截止提醒"
+            Q.UJING -> "饮水余额与记录"
             Q.CET -> "六级备考"
             Q.KAOYAN -> "考研计划与分数"
             Q.BACK_HOME -> "回家路线"
-            Q.NOTICES -> "教务调课 · 停课变动"
-            Q.FRIENDS -> "看好友课表 · 找共同空档"
-            Q.POWER -> "宿舍电费 · 余额与缴费"
-            Q.SEAT -> "图书馆座位预约"
-            Q.EXPRESS -> "身份码 · 包裹动态 · 取件码"
-            Q.FREE_CLASSROOM -> "查空闲教室"
+            Q.FRIENDS -> "看好友课表 / 找共同空档"
+            Q.EXPRESS -> "身份码 / 包裹动态 / 取件码"
             else -> if (id.startsWith(Q.FRIEND_PREFIX)) "好友课表" else ""
         }
         SheetItem(
@@ -415,28 +402,13 @@ fun MainScaffold(viewModel: MainViewModel) {
         )
     }
 
-    // 候选固定按 QuickAppId.availableFor 排，编辑态不会因为「当前顺序」而跳来跳去，
-    // 东华大学下自动隐藏电费、座位预约与调课通知。
-    val sheetCandidates = com.dhuers.app.data.local.QuickAppId
-        .availableFor(state.settings.baseUrl)
+    // 候选固定按 QuickAppId.ALL 排，编辑态不会因为「当前顺序」而跳来跳去。
+    val sheetCandidates = com.dhuers.app.data.local.QuickAppId.ALL
         // 「回家」默认隐藏；开发者模式打开后才进候选
         .filter { it != com.dhuers.app.data.local.QuickAppId.BACK_HOME ||
             com.dhuers.app.data.local.DevFlagsState.showHome }
         .map(sheetItemOf)
-    val sheetItems = sheetIds
-        .filter { com.dhuers.app.data.local.QuickAppId.isVisibleFor(it, state.settings.baseUrl) }
-        .map(sheetItemOf)
-
-    // 学习页的学校与账号：只服务成绩/考试，与课表来源分开。
-    // 解密一次就够，key 变化（切学校、换账号）才重算。
-    val studyCreds = remember(
-        state.settings.studyBaseUrl,
-        state.settings.baseUrl,
-        state.settings.account,
-        state.settings.passwordEnc,
-        // 在学习页里填完账号 → 这个号变 → 立刻重算，不再「保存了没反应」
-        state.studyCredsEpoch,
-    ) { viewModel.studyCredsOf() }
+    val sheetItems = sheetIds.map(sheetItemOf)
 
     // 好友页用的「我的本周课程」：与课程页同一套 EffectiveCourses 口径
     val friendWeek = remember(state.schedule, state.settings) {
@@ -519,8 +491,6 @@ fun MainScaffold(viewModel: MainViewModel) {
                             )
                         )
                         3 -> com.dhuers.app.ui.study.StudyScreen(
-                            urp = appContainer.urp,
-                            wzzy = appContainer.wzzy,
                             dhu = appContainer.dhu,
                             notes = appContainer.studyNotes,
                             cache = appContainer.scoreCache,
@@ -531,29 +501,11 @@ fun MainScaffold(viewModel: MainViewModel) {
                             kaoyanScore = appContainer.kaoyanScore,
                             kaoyanProfile = appContainer.kaoyanProfile,
                             settings = state.settings,
-                            onPickSchool = viewModel::setStudySchool,
                             focusSection = state.studySectionRequested,
-                            studyBaseUrl = state.settings.studyBaseUrl.ifBlank { state.settings.baseUrl },
-                            studyAccount = studyCreds.first,
-                            studyPassword = studyCreds.second,
-                            onSaveStudyCreds = viewModel::saveStudyCreds,
-                            scheduleSourceBaseUrl = state.schedule?.baseUrl.orEmpty(),
-                            onFixScheduleBaseUrl = viewModel::setBaseUrl,
-                            keepAliveOn = state.settings.wzzyKeepAliveEnabled,
-                            onToggleKeepAlive = viewModel::setWzzyKeepAliveEnabled,
-                            wzzyPollStart = state.settings.wzzyPollStart,
-                            wzzyPollEnd = state.settings.wzzyPollEnd,
-                            onWzzyPollStartChange = viewModel::setWzzyPollStart,
-                            onWzzyPollEndChange = viewModel::setWzzyPollEnd,
                             onFocusConsumed = viewModel::consumeStudySection,
-                            heartbeatServiceOn = state.settings.urpHeartbeatServiceEnabled,
-                            onToggleHeartbeatService = viewModel::setUrpHeartbeatServiceEnabled,
-                            pollSettings = state.settings,
-                            onPollStartChange = viewModel::setPollWindowStart,
-                            onPollEndChange = viewModel::setPollWindowEnd,
                         )
                         4 -> ProfileScreen(viewModel, xuexitongModel)
-                        else -> ScheduleScreen(viewModel, xuexitongModel, wzzy = appContainer.wzzy)
+                        else -> ScheduleScreen(viewModel, xuexitongModel)
                     }
                     }
                 }
@@ -731,24 +683,6 @@ fun MainScaffold(viewModel: MainViewModel) {
         }
     }
 
-    if (showSeat) {
-        com.dhuers.app.ui.common.EmilRoute(key = "seat") {
-            com.dhuers.app.ui.seat.SeatScreen(onBack = { showSeat = false })
-        }
-    }
-
-    if (showFreeClassroom) {
-        // 侧滑/返回键 → 关闭覆盖层回上页，不退出 App
-        androidx.activity.compose.BackHandler(enabled = true) { showFreeClassroom = false }
-        com.dhuers.app.ui.common.EmilRoute(key = "free_classroom") {
-            com.dhuers.app.ui.freeclassroom.FreeClassroomScreen(
-                urp = appContainer.urp,
-                settings = state.settings,
-                onBack = { showFreeClassroom = false },
-            )
-        }
-    }
-
     if (showHomework) {
         // 返回先关作答页（HomeworkHost 内部的 BackHandler），再关整个覆盖层回到原处，
         // 而不是直接退到桌面。
@@ -772,12 +706,6 @@ fun MainScaffold(viewModel: MainViewModel) {
         }
     }
 
-    if (showPower) {
-        com.dhuers.app.ui.common.EmilRoute(key = "power") {
-            com.dhuers.app.ui.power.PowerScreen(onBack = { showPower = false })
-        }
-    }
-
     // ── 上滑功能面板
     BottomSheetPanel(
         visible = sheetOpen,
@@ -795,17 +723,9 @@ fun MainScaffold(viewModel: MainViewModel) {
         selectedIds = sheetIds.toSet(),
         onToggleTool = { id ->
             // 只写工具栏自己的文件；首页「常用应用」不受影响（不是同步）。
-            // 优先保留当前学校下可见项，避免其它学校的隐藏项占满 MAX=8 导致新加工具被静默截断。
-            val visible = sheetIds.filter {
-                com.dhuers.app.data.local.QuickAppId.isVisibleFor(it, state.settings.baseUrl)
-            }
-            val hidden = sheetIds.filterNot {
-                com.dhuers.app.data.local.QuickAppId.isVisibleFor(it, state.settings.baseUrl)
-            }
-            val nextVisible = com.dhuers.app.data.local.SheetToolsConfig.sanitize(
-                if (id in visible) visible - id else visible + id,
+            val next = com.dhuers.app.data.local.SheetToolsConfig.sanitize(
+                if (id in sheetIds) sheetIds - id else sheetIds + id,
             )
-            val next = com.dhuers.app.data.local.SheetToolsConfig.sanitize(nextVisible + hidden)
             sheetToolStore.save(next)
             sheetIds = next
         },

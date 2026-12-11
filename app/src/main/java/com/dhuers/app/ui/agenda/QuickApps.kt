@@ -76,8 +76,6 @@ import sh.calvin.reorderable.rememberReorderableLazyGridState
 @Composable
 internal fun QuickAppsSection(
     viewModel: MainViewModel,
-    /** 当前学校教务地址，用于按学校隐藏不适用的快捷入口 */
-    baseUrl: String,
     /** 外部（好友页）改过常用应用时 +1，用来触发重新读文件 */
     epoch: Int,
     onAction: (String) -> Unit,
@@ -86,18 +84,12 @@ internal fun QuickAppsSection(
     val store = remember(ctx) { QuickAppsStore(ctx) }
     var ids by remember(store) { mutableStateOf(store.load().ids) }
     var editing by remember { mutableStateOf(false) }
-    val visibleIds = remember(ids, baseUrl) { QuickAppsConfig.visibleFor(ids, baseUrl) }
     var editIds by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    // 好友页加了「小文静」之后回到首页，这组格子还在组合里活着，
+    // 好友页加了快捷入口之后回到首页，这组格子还在组合里活着，
     // remember 不会重跑，所以靠 epoch 主动重读一次。
     LaunchedEffect(epoch) {
         if (!editing) ids = store.load().ids
-    }
-    LaunchedEffect(baseUrl) {
-        if (editing) {
-            editIds = editIds.filter { QuickAppId.isVisibleFor(it, baseUrl) }
-        }
     }
 
     // 好友快捷入口的显示名：friend:<id> → 昵称。
@@ -122,15 +114,12 @@ internal fun QuickAppsSection(
                 onClick = {
                     if (editing) {
                         // 退出编辑态才落盘：拖动过程中反复写文件没意义。
-                        // 保留其它学校下被隐藏的旧条目，避免切换学校后丢失配置。
-                        val hiddenSaved = ids.filterNot { QuickAppId.isVisibleFor(it, baseUrl) }
-                        val savedVisible = QuickAppsConfig.sanitize(editIds)
-                        val merged = QuickAppsConfig.sanitize(savedVisible + hiddenSaved)
-                        ids = merged
-                        store.save(merged)
+                        val saved = QuickAppsConfig.sanitize(editIds)
+                        ids = saved
+                        store.save(saved)
                         editing = false
                     } else {
-                        editIds = visibleIds
+                        editIds = ids
                         editing = true
                     }
                 },
@@ -154,7 +143,7 @@ internal fun QuickAppsSection(
             // 已选排在前面，顺序就是实际显示顺序；未选的跟在后面，只能点不能拖
             val selectedSet = editIds.toSet()
             QuickAppsEditGrid(
-                order = editIds + QuickAppId.availableFor(baseUrl)
+                order = editIds + QuickAppId.ALL
                     .filter { it !in selectedSet }
                     // 「回家」默认隐藏，开发者模式里打开才补进候选
                     .filter { it != QuickAppId.BACK_HOME ||
@@ -175,7 +164,7 @@ internal fun QuickAppsSection(
                 },
             )
         } else {
-            QuickAppsGrid(ids = visibleIds, labelOf = labelOf, onTap = onAction)
+            QuickAppsGrid(ids = ids, labelOf = labelOf, onTap = onAction)
         }
     }
 }
@@ -386,13 +375,9 @@ internal fun iconOf(id: String): ImageVector = when (id) {
     QuickAppId.CET -> CdsIcons.DateRange
     QuickAppId.KAOYAN -> CdsIcons.TrendingUp
     QuickAppId.BACK_HOME -> CdsIcons.Home
-    QuickAppId.NOTICES -> CdsIcons.Notifications
     QuickAppId.FRIENDS -> CdsIcons.People
-    QuickAppId.POWER -> CdsIcons.Bolt
-    QuickAppId.SEAT -> CdsIcons.EventSeat
     // 快递：包裹图标
     QuickAppId.EXPRESS -> CdsIcons.Inventory2
-    QuickAppId.FREE_CLASSROOM -> CdsIcons.EventSeat
     // 好友快捷入口：用人物图标，跟固定入口区分开
     else -> if (QuickAppId.isFriendEntry(id)) CdsIcons.People
     else CdsIcons.CalendarMonth

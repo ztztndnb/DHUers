@@ -48,15 +48,6 @@ data class QuickAppsConfig(
             }
             return if (seen.isEmpty()) DEFAULT_IDS else seen.toList()
         }
-
-        /**
-         * 过滤掉当前学校不适用的入口；若过滤后为空，回落到该学校下可用的默认项，
-         * 避免首页「常用应用」出现空白宫格。
-         */
-        fun visibleFor(ids: List<String>, baseUrl: String): List<String> {
-            val filtered = ids.filter { QuickAppId.isVisibleFor(it, baseUrl) }
-            return filtered.ifEmpty { DEFAULT_IDS.filter { QuickAppId.isVisibleFor(it, baseUrl) } }
-        }
     }
 }
 
@@ -82,30 +73,14 @@ object QuickAppId {
     const val CET = "cet"               // 六级
     const val KAOYAN = "kaoyan"         // 考研
     const val BACK_HOME = "back_home"   // 回家
-    const val NOTICES = "notices"       // 调课通知
     const val FRIENDS = "friends"       // 好友课表 / 共同空闲
-    const val POWER = "power"           // 电费（照明 + 空调余额）
-    const val SEAT = "seat"             // 座位预约（学习通）
     // 快递：4 个取件入口（拼多多/淘宝身份码与待取）并成这一个，内含多平台身份码与包裹聚合
     const val EXPRESS = "express"
-    /** 空闲教室（教务受保护页，WebView 打开） */
-    const val FREE_CLASSROOM = "free_classroom"
 
     val ALL = listOf(
-        TIMETABLE, GRADES, EXAMS, HOMEWORK, UJING, POWER, SEAT, CET, KAOYAN, BACK_HOME, NOTICES, FRIENDS,
-        EXPRESS, FREE_CLASSROOM,
+        TIMETABLE, GRADES, EXAMS, HOMEWORK, UJING, CET, KAOYAN, BACK_HOME, FRIENDS,
+        EXPRESS,
     )
-
-    /** 东华大学不适用的快捷入口：宿舍电费、座位预约、调课通知 */
-    val DHU_HIDDEN = setOf(POWER, SEAT, NOTICES)
-
-    /** 某个快捷入口在指定教务地址下是否对用户可见 */
-    fun isVisibleFor(id: String, baseUrl: String): Boolean =
-        !(isDhuBaseUrl(baseUrl) && id in DHU_HIDDEN)
-
-    /** 指定教务地址下的全部固定候选入口（保持 [ALL] 原顺序） */
-    fun availableFor(baseUrl: String): List<String> =
-        ALL.filter { isVisibleFor(it, baseUrl) }
 
     fun label(id: String): String {
         if (isFriendEntry(id)) return "好友"
@@ -118,12 +93,8 @@ object QuickAppId {
             CET -> "六级"
             KAOYAN -> "考研"
             BACK_HOME -> "回家"
-            NOTICES -> "调课通知"
             FRIENDS -> "好友课表"
-            POWER -> "电费"
-            SEAT -> "座位预约"
             EXPRESS -> "快递"
-            FREE_CLASSROOM -> "空闲教室"
             else -> id
         }
     }

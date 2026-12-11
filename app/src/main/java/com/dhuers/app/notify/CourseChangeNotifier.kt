@@ -22,7 +22,7 @@ import com.dhuers.app.data.model.CourseChange
  * 触发时机：每次打开 App 刷新课表后，若检测到课程异动（被调课 / 取消 / 新增），
  * 立刻推一条通知，用户不用自己盯着课表看。
  *
- * 与 [ScoreNotifier] 同一套写法（通道、权限检查、PendingIntent 跳转）。
+ * 与 XuexitongNotifier 同一套写法（通道、权限检查、PendingIntent 跳转）。
  */
 object CourseChangeNotifier {
 

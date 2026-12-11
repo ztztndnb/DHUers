@@ -9,8 +9,8 @@
 
 DHUers 基于 [SchedR](https://github.com/Alansmaolt/SchedR)（RachelDing）与 [f3ngka0/youwu](https://github.com/f3ngka0/youwu) 个人非商业修改而来，是面向东华大学学生的 Android 校园工具箱，围绕「课表」聚合成绩、考场、学习通作业、快递取件、U净、好友课表、考研与四六级等功能。
 
-- **主线学校**：东华大学（本科教务 `https://jwgl.dhu.edu.cn/dhu`，CAS 统一身份认证，13 节默认作息，5.0 线性绩点）；同时保留天津工业大学（URP）与梧州职业学院（金智）适配代码。
-- **技术定位**：Jetpack Compose 原生 UI + 单 Activity 多覆盖层架构；东华教务走纯 Kotlin `OkHttp` + 内嵌 WebView CAS 认证，历史 URP / 金智协议通过内嵌 Chaquopy CPython 3.12 桥接。
+- **目标学校**：东华大学（本科教务 `https://jwgl.dhu.edu.cn/dhu`，CAS 统一身份认证，13 节默认作息，5.0 线性绩点）。
+- **技术定位**：纯 Kotlin + Jetpack Compose 原生 UI + 单 Activity 多覆盖层架构；东华教务走 `OkHttp` + 内嵌 WebView CAS 认证，已移除 Chaquopy / Python 桥接与非东华学校适配代码。
 - **设计基调**：Apple HIG 风格的克制与分组清晰，统一使用自建 CDS 设计系统（`ui/theme/cds/`）与 `EmilMotion` 动效体系。
 
 ### 合规与贡献红线
@@ -28,8 +28,8 @@ DHUers 基于 [SchedR](https://github.com/Alansmaolt/SchedR)（RachelDing）与 
 | 语言 | Kotlin 2.4.10（`kotlin.code.style=official`） |
 | UI | Jetpack Compose（BOM `2025.12.01`）、Material3、`material-icons-extended` |
 | 架构 | 单 Activity + `EmilRoute` Compose 覆盖层；手动 DI（`TimetableApp.AppContainer`）+ Repository + ViewModel |
-| 异步 | Kotlin Coroutines / Flow；WorkManager 2.11.2（成绩轮询与后台任务） |
-| 网络 | OkHttp 4.12（东华教务、更新检测等）；Chaquopy CPython 3.12 + `urllib`/vendor `requests`（URP / 金智） |
+| 异步 | Kotlin Coroutines / Flow；WorkManager 2.11.2（后台任务调度） |
+| 网络 | OkHttp 4.12（东华教务、U净、学习通、更新检测等） |
 | 序列化 | `kotlinx.serialization` 1.11、`org.json` |
 | 存储 | DataStore Preferences（`AppSettings`）+ `filesDir` 本地文件（JSON / 加密会话 / `.lwp`） |
 | 扫码 | ZXing embedded 4.3、CameraX + ML Kit |
@@ -47,20 +47,18 @@ app/src/main/java/
 │  ├─ MainActivity.kt / TimetableApp.kt  # 单 Activity 入口（AppRoot）、AppContainer 手动依赖容器
 │  ├─ data/
 │  │  ├─ dhu/                        # 东华大学纯 Kotlin 教务模块（课表/成绩/考场解析、OkHttp 仓库、AES-GCM 会话存储）
-│  │  ├─ ScheduleRepository.kt       # 课表同步总分发（按 baseUrl 分发至 DHU / URP / 金智）
-│  │  ├─ UrpRepository.kt            # URP 教务会话、成绩、考试、空闲教室
-│  │  ├─ WzzyRepository.kt           # 梧州金智教务与调课通知
-│  │  ├─ ScoreCache.kt / ScorePollWorker.kt / ScorePollLog.kt
+│  │  ├─ ScheduleRepository.kt       # 东华课表同步与异动检测
+│  │  ├─ ScoreCache.kt               # 成绩与考场本地缓存
 │  │  ├─ backup/ kaoyan/ model/ pickup/ ujing/ update/
 │  │  ├─ local/                      # SettingsStore、QuickApps、SheetTools、BottomBarConfig、IconStyleManager 等
-│  │  └─ xuexitong/                  # 学习通作业（homework/）与座位预约（SeatRepository）
+│  │  └─ xuexitong/                  # 学习通通知与作业（homework/）
 │  ├─ ui/
 │  │  ├─ MainScaffold.kt             # 主框架：液态玻璃底栏、tab 切换、覆盖层、上滑工具面板
 │  │  ├─ MainViewModel.kt            # 核心状态机（登录、同步、DHU CAS 触发、设置、更新检查）
 │  │  ├─ login/                      # LoginScreen、DhuCasLoginSheet（东华 CAS WebView 覆盖层）
 │  │  ├─ study/                      # StudyScreen、DhuStudySections、StudySections、ScoreStats
 │  │  ├─ agenda/ schedule/ welcome/ profile/ friends/ discover/ stats/
-│  │  ├─ homework/ xuexitong/ ujing/ scan/ update/ navigation/ seat/ freeclassroom/ power/
+│  │  ├─ homework/ xuexitong/ ujing/ scan/ update/ navigation/
 │  │  ├─ common/                     # EmilMotion 动效、SystemBars、AppDialog
 │  │  ├─ glass/                      # 液态玻璃组件
 │  │  └─ theme/ + theme/cds/         # CDS 设计系统（颜色、字号、间距、圆角、图标）
@@ -70,8 +68,7 @@ app/src/main/java/
 │  ├─ app/{di,notify,sms,ui,update}
 │  ├─ core/{model,network,storage,webview}
 │  └─ platform/{api,jd,pdd,ryll,sf,taobao}
-app/src/main/python/                 # Chaquopy 内嵌 Python（URP / 金智桥接、OCR）
-app/src/test/java/com/dhuers/app/    # JVM 单元测试（DHU 解析/仓库/Cookie、QuickApps 可见性等）
+app/src/test/java/com/dhuers/app/    # JVM 单元测试（DHU 解析/仓库/Cookie、QuickApps 清洗等）
 .github/workflows/build.yml          # GitHub Actions CI：单测、APK 构建、可选发 Release
 gradle.properties                    # 版本号（appVersionCode / appVersionName）与 Gradle 调参
 ```
@@ -84,14 +81,13 @@ gradle.properties                    # 版本号（appVersionCode / appVersionNa
 Compose UI (Screen / Overlay)
    │  事件 / 状态流
    ▼
-ViewModel / 状态机（MainViewModel / DhuStudySections / UrpLoader）
+ViewModel / 状态机（MainViewModel / DhuStudySections）
    │  调用
    ▼
-Repository（DhuRepository / ScheduleRepository / UrpRepository / HomeworkRepository）
-   ├─ 东华大学路径：AppRoot 托管 DhuCasLoginSheet（WebView CAS 登录提取 /dhu Cookie）
-   │               -> FileDhuSessionStore（Keystore AES-GCM 加密落盘 files/dhu/session.enc）
-   │               -> DhuRepository（纯 Kotlin OkHttp，followRedirects=false）直连 jwgl.dhu.edu.cn/dhu
-   └─ 历史 URP / 金智路径：Chaquopy 调用 urp_bridge.py / wzzy_bridge.py（cookie 落盘 files/urp/*.lwp）
+Repository（DhuRepository / ScheduleRepository / HomeworkRepository）
+   └─ 东华大学路径：AppRoot 托管 DhuCasLoginSheet（WebView CAS 登录提取 /dhu Cookie）
+                   -> FileDhuSessionStore（Keystore AES-GCM 加密落盘 files/dhu/session.enc）
+                   -> DhuRepository（纯 Kotlin OkHttp，followRedirects=false）直连 jwgl.dhu.edu.cn/dhu
 ```
 
 核心架构要点：
@@ -107,7 +103,6 @@ Repository（DhuRepository / ScheduleRepository / UrpRepository / HomeworkReposi
 
 - JDK 21（CI 与 Gradle 运行时）/ Java 17（`compileOptions`）
 - Android SDK Platform 36、Build-Tools 36.0.0、Platform-Tools
-- Python 3.12（Chaquopy 构建期使用；若本机缺少 3.12，仍可通过 `compileDebugKotlin` / `compileReleaseKotlin` / `testDebugUnitTest` 做 Kotlin 校验）
 - Gradle 8.14.3（优先使用仓库内置 wrapper）
 - 本机创建 `local.properties`（已 `.gitignore`），填写 `sdk.dir=<你的 Android SDK 路径>`
 
@@ -127,8 +122,7 @@ Repository（DhuRepository / ScheduleRepository / UrpRepository / HomeworkReposi
 
 - **产物位置**：
   - Debug：`app/build/outputs/apk/debug/DHUers-<version>-debug.apk`（含 `arm64-v8a`、`x86_64`）
-  - Release：`app/build/outputs/apk/release/DHUers-<version>-release.apk`（仅 `arm64-v8a`，省约 20 MB Python 运行时与 OpenSSL；ABI 按 task 名动态决定，勿与 `splits.abi` 同时开启）
-- **内嵌依赖**：`vendor/` 包含所需的 school-sdk MIT wheel，无需额外下载私有包。
+  - Release：`app/build/outputs/apk/release/DHUers-<version>-release.apk`（仅 `arm64-v8a`；ABI 按 task 名动态决定，勿与 `splits.abi` 同时开启）
 
 ### 5.3 版本号管理
 
@@ -169,7 +163,6 @@ appVersionName=1.0.0
 - **课表**：`POST /dhu/common/semesterSS` 获取学期列表，`POST /dhu/StudentCourseTable/getData` 获取 13×7 课表 HTML 与未排课列表，由 `DhuScheduleParser` 解析 `rowspan`、`<br>` 同格多课与周次信息；默认 13 节作息（08:15 到 21:20）定义于 `dhuDefaultPeriodTimes()`。
 - **成绩与 5.0 线性绩点**：`POST /dhu/student/xstj/getXqAfterRxn` 获取入学后学期，`POST /dhu/grade/gradeAnalysis/showPsersonalGrades`（注意上游拼写 `Psersonal`）拉取成绩，由 `DhuScoreParser` 与 `dhuScoreStatsOf()` 计算官方 5.0 线性绩点（60 分起 `0.1 * 成绩 - 5`，60 分以下 0；兼容五级制与 `SFJRJD`/`SFJXF` 标记）。
 - **考场查询**：`POST /dhu/StudentExamQuery/getStudentExam`（DataTables 参数）拉取考场，由 `DhuExamParser` 解析并排序。
-- **学校快捷入口裁剪**：`QuickAppId.DHU_HIDDEN`（`power`、`seat`、`notices`）在选中东华大学时自动从首页「常用应用」与「上滑工具栏」隐藏（含编辑态候选项），切换其他学校自动恢复。
 
 ### 7.2 其他保留与复用模块
 
@@ -178,24 +171,14 @@ appVersionName=1.0.0
 - **快递聚合**（`com.aggapp/**`）：多平台身份码与包裹动态，经 `AggTheme` + `AggScaffold` 覆盖层接入。
 - **U净 / 好友课表 / 考研与四六级 / 通知闹钟**：分别位于 `data/ujing`、`ui/friends`、`data/kaoyan`、`notify/`。
 - **应用内更新**（`data/update/UpdateChecker.kt`）：默认检测 `https://api.github.com/repos/ztztndnb/DHUers/releases/latest`，支持在高级设置中自定义清单地址；由 `MainScaffold` 在 `ON_RESUME` 时按 12 小时节流触发。
-- **历史 URP / 金智模块**：`UrpRepository` + `urp_bridge.py`、`WzzyRepository` + `wzzy_bridge.py` 仍保留在代码中，便于切换学校使用。
 
 ---
 
-## 8. Python 桥接层与数据存储
+## 8. 本地存储约定（`filesDir` 与 DataStore）
 
-### 8.1 Python 桥接层（URP / 金智）
-
-- `urp_bridge.py`：URP 登录、会话保活（`files/urp/urp_<md5>.lwp`）、成绩/考试/空闲教室抓取。
-- `wzzy_bridge.py` / `kingo_des.py`：梧州金智登录与调课通知。
-- `requests.py`：精简版 vendor requests，注意其 `sess.post(data=dict)` 存在表单未送出的历史缺陷，POST 表单场景改用标准库 `urllib`。
-
-### 8.2 本地存储约定（`filesDir` 与 DataStore）
-
-- **DataStore（`AppSettings`，`data/local/SettingsStore.kt`）**：`baseUrl`、`studyBaseUrl`、`account`、`passwordEnc`、`termWeeks`、`periodTimesJson`、`customCourses`、`hiddenCourses`、`updateManifestUrl` 等。
+- **DataStore（`AppSettings`，`data/local/SettingsStore.kt`）**：`baseUrl`、`account`、`passwordEnc`、`termWeeks`、`periodTimesJson`、`customCourses`、`hiddenCourses`、`updateManifestUrl` 等。
 - **关键本地文件（均在 `filesDir` 下）**：
   - `dhu/session.enc`：东华大学 Keystore AES-GCM 加密会话（原子临时文件写入）
-  - `urp/urp_<md5>.lwp`：URP 会话 Cookie
   - `quick_apps.json` / `sheet_tools.json`：首页常用应用与上滑工具栏（两套配置相互独立）
   - `score_*` / `backups/` / `kaoyan_*`：成绩缓存、整包备份、考研数据
 - **安全要求**：密码、Cookie、Token 严禁明文落盘或输出到日志；脱敏样本放在已 `.gitignore` 的 `reference/` 下，绝不入库。
@@ -219,10 +202,9 @@ appVersionName=1.0.0
 6. **避免盲目加依赖**：保持轻量，引入新三方库前先明确必要性与体积影响。
 7. **敏感与错误反馈**：保存或请求失败时给出清晰的脱敏用户提示，不暴露内部凭据或原始堆栈。
 
-### 9.3 新增常用应用或学校适配
+### 9.3 新增常用应用
 
-- **新增 QuickApp**：在 `data/local/QuickApps.kt` 添加 ID / `ALL` / `label()`（如某学校不适用则加入对应过滤集合）-> 在 `ui/agenda/QuickApps.kt` 的 `iconOf()` 配图标 -> 在 `ui/MainScaffold.kt` 的 `quickAction` 与 `sheetItemOf` 补分支。
-- **新增学校后端**：优先参考 `data/dhu/`（纯 Kotlin `OkHttp` + WebView CAS）或 `WzzyRepository` -> 在 `SCHOOL_PRESETS`、`schoolSourceLabel()`、`TimetableApp.AppContainer`、`ScheduleRepository` 与 `StudyScreen` 中接入分发，并为解析器与仓库补充 JVM 单元测试。
+- **新增 QuickApp**：在 `data/local/QuickApps.kt` 添加 ID / `ALL` / `label()` -> 在 `ui/agenda/QuickApps.kt` 的 `iconOf()` 配图标 -> 在 `ui/MainScaffold.kt` 的 `quickAction` 与 `sheetItemOf` 补分支。
 
 ---
 
@@ -233,8 +215,6 @@ appVersionName=1.0.0
 | 系统 | 端点 |
 | --- | --- |
 | 东华大学本科教务 | `https://jwgl.dhu.edu.cn/dhu`（CAS 认证经 `auth.dhu.edu.cn` 跳转） |
-| 天津工业大学 URP | `https://jwxs.tiangong.edu.cn` |
-| 梧州职业学院金智 | `http://222.217.195.24:805/wzzyjw` |
 | 学习通 | `student.xuexitong` 系（见 `data/xuexitong/`） |
 | 应用更新清单 | `https://api.github.com/repos/ztztndnb/DHUers/releases/latest` |
 
@@ -242,7 +222,6 @@ appVersionName=1.0.0
 
 - **东华 CAS 登录后无法自动返回**：Tomcat 下发的 `JSESSIONID` 作用域为 `Path=/dhu`，只查根域名 `CookieManager.getCookie("https://jwgl.dhu.edu.cn")` 会读空；必须通过 `DhuCasLoginSheet.mergeCookieHeaders()` 合并读取 `/dhu/studenthome.jsp`、`/dhu/`、`/dhu` 与根路径。
 - **WebView 内存泄漏**：销毁 `WebView` 前先从父 `ViewGroup` 移除再调用 `stopLoading()` 与 `destroy()`。
-- **本机缺 Python 3.12**：`assembleDebug`/`assembleRelease` 阶段 Chaquopy 可能报 `.pyc` 警告或失败，可用 `:app:testDebugUnitTest` 与 `:app:compileReleaseKotlin` 做快速校验。
 
 ---
 

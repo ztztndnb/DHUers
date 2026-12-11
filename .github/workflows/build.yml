@@ -67,18 +67,6 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml', '**/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
 
-      # Chaquopy 每轮都要把 CPython 3.12 运行时解包并按 ABI 组装进 APK，
-      # 产物落在 app/build/python，不在 ~/.gradle/caches 里，上面那条缓存吃不到。
-      # 这一步能把 Python 层从「每次重建 2~4 分钟」压到「命中后几十秒」。
-      - name: 缓存 Chaquopy Python 层
-        uses: actions/cache@v4
-        with:
-          path: |
-            app/build/python
-            app/build/intermediates/chaquopy
-          key: chaquopy-${{ runner.os }}-py312-${{ hashFiles('app/build.gradle.kts', 'app/src/main/python/**', 'vendor/**') }}
-          restore-keys: chaquopy-${{ runner.os }}-py312-
-
       - name: 生成 local.properties
         run: echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
 

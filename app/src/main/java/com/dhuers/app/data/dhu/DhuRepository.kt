@@ -3,7 +3,8 @@ package com.dhuers.app.data.dhu
 import android.content.Context
 import com.dhuers.app.data.TermCalculator
 import com.dhuers.app.data.TermSpec
-import com.dhuers.app.data.UrpRepository
+import com.dhuers.app.data.model.ExamItem
+import com.dhuers.app.data.model.ScoreItem
 import com.dhuers.app.data.local.DHU_BASE_URL
 import com.dhuers.app.data.local.SettingsStore
 import com.dhuers.app.data.local.isDhuBaseUrl
@@ -180,7 +181,7 @@ class DhuRepository private constructor(
         }
     }
 
-    suspend fun fetchScores(): DhuResult<List<UrpRepository.ScoreItem>> = withContext(Dispatchers.IO) {
+    suspend fun fetchScores(): DhuResult<List<ScoreItem>> = withContext(Dispatchers.IO) {
         val session = storage.load() ?: return@withContext DhuResult.NeedsLogin
         try {
             val semRes = postForm(
@@ -196,7 +197,7 @@ class DhuRepository private constructor(
             }
             if (semesters.isEmpty()) return@withContext DhuResult.Ok(emptyList())
 
-            val allItems = mutableListOf<UrpRepository.ScoreItem>()
+            val allItems = mutableListOf<ScoreItem>()
             for (sem in semesters) {
                 val gradeRes = postForm(
                     path = "/grade/gradeAnalysis/showPsersonalGrades",
@@ -218,7 +219,7 @@ class DhuRepository private constructor(
         }
     }
 
-    suspend fun fetchExams(): DhuResult<List<UrpRepository.ExamItem>> = withContext(Dispatchers.IO) {
+    suspend fun fetchExams(): DhuResult<List<ExamItem>> = withContext(Dispatchers.IO) {
         val session = storage.load() ?: return@withContext DhuResult.NeedsLogin
         try {
             val semRes = postForm(

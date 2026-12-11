@@ -14,7 +14,6 @@ import com.dhuers.app.data.TermSpec
 import com.dhuers.app.data.TermCalculator
 import com.dhuers.app.data.model.CourseMeta
 import com.dhuers.app.data.model.PeriodTime
-import com.dhuers.app.data.model.defaultPeriodTimes
 import com.dhuers.app.data.model.dhuDefaultPeriodTimes
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -28,13 +27,7 @@ import java.time.LocalDate
 
 /** 东华大学本科教务系统入口（CAS 统一身份认证与 /dhu 业务接口）。 */
 const val DHU_BASE_URL = "https://jwgl.dhu.edu.cn/dhu"
-
-/** URP 教务系统默认入口（登录页 /login，验证码 /img/captcha.jpg）。 */
-const val URP_BASE_URL = "https://jwxs.tiangong.edu.cn"
 const val DEFAULT_BASE_URL = DHU_BASE_URL
-
-/** 梧州职业学院金智教务入口（无验证码，纯 Python 签名）。 */
-const val WZZY_BASE_URL = "http://222.217.195.24:805/wzzyjw"
 
 /** 判断教务地址是否属于东华大学教务系统，严格校对 URI 主机名以避免伪造域名或查询串误判。 */
 fun isDhuBaseUrl(url: String): Boolean {
@@ -48,35 +41,19 @@ fun isDhuBaseUrl(url: String): Boolean {
     return host == "dhu.edu.cn" || host.endsWith(".dhu.edu.cn")
 }
 
-/** 判断教务地址是否属于梧州职业学院（金智/青果）教务系统。 */
-fun isWzzyBaseUrl(url: String): Boolean {
-    val trimmed = url.trim()
-    return trimmed.contains("wzzy", ignoreCase = true) || trimmed.contains("222.217.195.24")
-}
+/** 归一化教务地址：旧版本残留的非东华地址自动回落到 [DHU_BASE_URL]。 */
+fun normalizeDhuBaseUrl(url: String?): String =
+    url?.trim()?.takeIf { isDhuBaseUrl(it) } ?: DHU_BASE_URL
 
 /** 面向欢迎页与设置页的教务来源展示名称。 */
-fun schoolSourceLabel(baseUrl: String): String = when {
-    isDhuBaseUrl(baseUrl) -> "东华大学本科教务"
-    isWzzyBaseUrl(baseUrl) -> "梧州职业学院教务（金智）"
-    else -> "URP 教务系统"
-}
+fun schoolSourceLabel(baseUrl: String = DHU_BASE_URL): String = "东华大学本科教务"
 
-/**
- * 登录页可选的学校预设。
- *
- * 每个学校对应一套完全不同的教务协议，所以这里把「地址 + 后端类型」绑在一起，
- * 用户选学校就等于选定后端，不需要自己理解 URL 与协议的关系。
- *
- * backend 由 Python 侧 detect_backend() 依据地址特征判定，
- * 这里的字段只用于 UI 展示与默认值填充。
- */
+/** 学校预设信息，用于登录页与学习页展示。 */
 data class SchoolPreset(
     val name: String,
     val baseUrl: String,
     val note: String,
-    /** 列表与字段里显示的短标记，例如 URP / 金智 */
     val short: String = "",
-    /** 学习页校名下方那行英文 */
     val english: String = "",
 )
 
@@ -87,20 +64,6 @@ val SCHOOL_PRESETS = listOf(
         note = "统一身份认证登录，支持课表、成绩与考场查询",
         short = "DHU",
         english = "DONGHUA UNIVERSITY",
-    ),
-    SchoolPreset(
-        name = "天津工业大学",
-        baseUrl = URP_BASE_URL,
-        note = "URP 教务 · 登录需图形验证码",
-        short = "URP",
-        english = "TIANGONG UNIVERSITY",
-    ),
-    SchoolPreset(
-        name = "梧州职业学院",
-        baseUrl = WZZY_BASE_URL,
-        note = "金智教务 · 免验证码 · 支持调课提醒",
-        short = "金智",
-        english = "WUZHOU VOCATIONAL COLLEGE",
     ),
 )
 
@@ -116,19 +79,6 @@ data class AppSettings(
     val account: String = "",
     val passwordEnc: String = "",
     val baseUrl: String = DEFAULT_BASE_URL,
-
-    /**
-     * 学习页自己的教务地址。
-     *
-     * ★ 为什么和 [baseUrl] 分开
-     *
-     *   [baseUrl] 决定「课表从哪来」，改了它课表就会跟着换学校。
-     *   而查成绩/考试经常是临时去另一所学校看一眼（比如帮人查梧州的），
-     *   不该把课表也一起改掉 —— 那会同时换掉课表缓存、作息时间、调课通知。
-     *
-     *   空串表示「跟课表同一所」，老用户升级后行为完全不变。
-     */
-    val studyBaseUrl: String = "",
     val rememberPassword: Boolean = true,
     val predictiveBack: Boolean = false,
     /** 外观：system / light / dark */
@@ -172,42 +122,6 @@ data class AppSettings(
      *   第一大节没课但第二大节（第 3、4 小节）有课 → 用 [alarmSecondTime]（默认 09:40）
      *   都没课       → 不设
      */
-    /**
-     * 是否用前台服务保持教务会话。
-     *
-     * 默认关闭：会在状态栏留一条常驻通知，属于"要就开"的功能。
-     * 关闭时仍有 WorkManager 心跳兜底，只是时效性差（深休眠会被推迟）。
-     * 开启后每 15 分钟刷新一次，基本不会因超时掉登录。
-     */
-    val urpHeartbeatServiceEnabled: Boolean = false,
-    /**
-     * 梧州「后台保持登录」。
-     *
-     * 与 URP 那套同名但不同实现：梧州只做 60 分钟一次的会话探活，
-     * 不轮询成绩、不自动重登（金智按失败次数锁号，后台替用户重登太危险）。
-     */
-    val wzzyKeepAliveEnabled: Boolean = false,
-    /** 梧州轮询时段：到点自动开、过了自动关 */
-    val wzzyPollStart: String = "07:00",
-    val wzzyPollEnd: String = "23:00",
-    /**
-     * 轮询时段开始，HH:mm。
-     *
-     * ── 为什么没有「启用时段」的开关 ──────────────────────────────
-     * 时段本身就是唯一的判断条件：
-     *   · 在时段内 → 轮询
-     *   · 在时段外 → 不轮询
-     * 再套一层开关只会让用户困惑「我到底关的是哪个」。
-     *
-     * 想全天轮询就把起止设成一样（如 00:00–00:00），
-     * 或者直接把起止都设成 00:00–24:00。
-     *
-     * 真正控制「开不开轮询」的是成绩页那个总开关
-     * （[urpHeartbeatServiceEnabled]），时段只决定「此刻跑不跑」。
-     */
-    val pollWindowStart: String = "06:00",
-    /** 轮询时段结束，HH:mm。24:00 表示到当天结束 */
-    val pollWindowEnd: String = "24:00",
     val autoAlarmEnabled: Boolean = false,
     /** 第一大节（第 1、2 小节）有课时的闹钟时间，HH:mm */
     val alarmFirstTime: String = "07:45",
@@ -269,75 +183,14 @@ data class AppSettings(
             .getOrElse { TermCalculator.defaultTermStart(term.xnm, term.term) }
         else TermCalculator.defaultTermStart(term.xnm, term.term)
 
-    // ── 轮询时段自动开关 ────────────────────────────────────────────────
-
-    /**
-     * 把 "HH:mm" 解析成当天的分钟数，"24:00" 视为 1440。
-     *
-     * 为什么不用 LocalTime：LocalTime 最大 23:59，"24:00" 表示
-     * 「到当天结束」，用分钟数表达最直观，比较也简单。
-     */
-    private fun parseMinuteOfDay(text: String, fallback: Int): Int {
-        val t = text.trim()
-        if (t == "24:00" || t == "24:0" || t == "24") return 24 * 60
-        val parts = t.split(":")
-        if (parts.size != 2) return fallback
-        val h = parts[0].toIntOrNull() ?: return fallback
-        val m = parts[1].toIntOrNull() ?: return fallback
-        if (h !in 0..23 || m !in 0..59) return fallback
-        return h * 60 + m
-    }
-
-    val pollStartMinute: Int get() = parseMinuteOfDay(pollWindowStart, 6 * 60)
-    val pollEndMinute: Int get() = parseMinuteOfDay(pollWindowEnd, 24 * 60)
-
-    /**
-     * 现在是否应该轮询。
-     *
-     * 规则：
-     *   · 用户手动关了开关 → 一律不轮询（时段设置不能覆盖手动关闭）
-     *   · 时段开关关闭 → 只看手动开关
-     *   · 时段开关开启 → 当前时刻落在 [start, end) 内才轮询
-     *
-     * 跨午夜也支持：start > end 时（比如 22:00–06:00）区间取反。
-     * 默认 06:00–24:00 属于普通区间，end 正好是 1440 也能正确处理。
-     */
-    fun shouldPollAt(nowMinuteOfDay: Int): Boolean {
-        // 总开关关着就一律不跑，时段设置不能覆盖手动关闭
-        if (!urpHeartbeatServiceEnabled) return false
-
-        val s = pollStartMinute
-        val e = pollEndMinute
-        if (s == e) return true          // 起止相同视为全天
-        return if (s < e) {
-            nowMinuteOfDay >= s && nowMinuteOfDay < e
-        } else {
-            // 跨午夜：如 22:00–06:00
-            nowMinuteOfDay >= s || nowMinuteOfDay < e
-        }
-    }
-
-    /** 便捷重载：用当前本地时间判断。 */
-    fun shouldPollNow(): Boolean = shouldPollAt(java.time.LocalTime.now().let { it.hour * 60 + it.minute })
-
-    /** 时段的可读描述，供界面展示。 */
-    fun pollWindowText(): String = "$pollWindowStart – $pollWindowEnd"
-
     fun periodTimes(): List<PeriodTime> {
-        val dhu = isDhuBaseUrl(baseUrl)
-        val fallback = if (dhu) dhuDefaultPeriodTimes() else defaultPeriodTimes()
+        val fallback = dhuDefaultPeriodTimes()
         val raw = if (periodTimesJson.isBlank()) fallback
         else runCatching {
             json.decodeFromString(ListSerializer(PeriodTime.serializer()), periodTimesJson)
         }.getOrDefault(fallback)
-        // ★ 东华大学最多 13 节（含晚间 10-13 节），其余学校维持 10 节上限。
-        //
-        // 只改默认列表不够：手机里已经存了超限节次的时间表时，
-        // 默认值只在「从未设置过」时生效。这里在读取时按学校上限统一裁掉超出的节次，
-        // 旧数据也能立即生效，不需要用户去设置里手动删。
-        // 只截断不重排，不影响用户自定义的时间。
-        val maxPeriod = if (dhu) 13 else 10
-        return raw.filter { it.period <= maxPeriod }.sortedBy { it.period }
+        // 东华大学最多 13 节（含晚间 10-13 节），读取时裁掉超限旧节次
+        return raw.filter { it.period <= 13 }.sortedBy { it.period }
     }
 }
 
@@ -355,7 +208,6 @@ class SettingsStore(private val context: Context) {
         val account = stringPreferencesKey("account")
         val passwordEnc = stringPreferencesKey("password_enc")
         val baseUrl = stringPreferencesKey("base_url")
-        val studyBaseUrl = stringPreferencesKey("study_base_url")
         val rememberPassword = booleanPreferencesKey("remember_password")
         val predictiveBack = booleanPreferencesKey("predictive_back")
     val themeMode = stringPreferencesKey("theme_mode")
@@ -379,13 +231,6 @@ class SettingsStore(private val context: Context) {
         val holidayHidden = stringPreferencesKey("holiday_hidden")
         // 自动上课闹钟
         val autoAlarmEnabled = booleanPreferencesKey("auto_alarm_enabled")
-        val urpHeartbeatServiceEnabled = booleanPreferencesKey("urp_heartbeat_service")
-        val wzzyKeepAliveEnabled = booleanPreferencesKey("wzzy_keep_alive")
-        val wzzyPollStart = stringPreferencesKey("wzzy_poll_start")
-        val wzzyPollEnd = stringPreferencesKey("wzzy_poll_end")
-        // 轮询时段：到点自动开、过了自动关
-        val pollWindowStart = stringPreferencesKey("poll_window_start")
-        val pollWindowEnd = stringPreferencesKey("poll_window_end")
         val alarmFirstTime = stringPreferencesKey("alarm_first_time")
         val alarmSecondTime = stringPreferencesKey("alarm_second_time")
         val alarmTodayNote = stringPreferencesKey("alarm_today_note")
@@ -415,8 +260,7 @@ class SettingsStore(private val context: Context) {
         AppSettings(
             account = p[Keys.account].orEmpty(),
             passwordEnc = p[Keys.passwordEnc].orEmpty(),
-            baseUrl = p[Keys.baseUrl]?.takeIf { it.isNotBlank() } ?: DEFAULT_BASE_URL,
-            studyBaseUrl = p[Keys.studyBaseUrl].orEmpty(),
+            baseUrl = normalizeDhuBaseUrl(p[Keys.baseUrl]),
             rememberPassword = p[Keys.rememberPassword] ?: true,
             predictiveBack = p[Keys.predictiveBack] ?: false,
             themeMode = p[Keys.themeMode] ?: "system",
@@ -439,12 +283,6 @@ class SettingsStore(private val context: Context) {
             holidayRestMark = p[Keys.holidayRestMark] ?: true,
             holidayHidden = (p[Keys.holidayHidden] ?: "")
                 .split(",").map { it.trim() }.filter { it.isNotBlank() },
-            urpHeartbeatServiceEnabled = p[Keys.urpHeartbeatServiceEnabled] ?: false,
-            wzzyKeepAliveEnabled = p[Keys.wzzyKeepAliveEnabled] ?: false,
-            wzzyPollStart = p[Keys.wzzyPollStart] ?: "07:00",
-            wzzyPollEnd = p[Keys.wzzyPollEnd] ?: "23:00",
-            pollWindowStart = p[Keys.pollWindowStart] ?: "06:00",
-            pollWindowEnd = p[Keys.pollWindowEnd] ?: "24:00",
             autoAlarmEnabled = p[Keys.autoAlarmEnabled] ?: false,
             alarmFirstTime = p[Keys.alarmFirstTime] ?: "07:45",
             alarmSecondTime = p[Keys.alarmSecondTime] ?: "09:40",
@@ -538,33 +376,10 @@ class SettingsStore(private val context: Context) {
         }
     }
 
-    suspend fun setBaseUrl(value: String) = context.dataStore.edit { it[Keys.baseUrl] = value }
-
-    /** 学习页学校：空串 = 跟课表同一所 */
-    suspend fun setStudyBaseUrl(value: String) = context.dataStore.edit {
-        if (value.isBlank()) it.remove(Keys.studyBaseUrl) else it[Keys.studyBaseUrl] = value
+    suspend fun setBaseUrl(value: String) = context.dataStore.edit {
+        it[Keys.baseUrl] = normalizeDhuBaseUrl(value)
     }
 
-    /**
-     * 登录失败时把凭据恢复到登录前的状态。
-     *
-     * 与 [saveCredentials] 的区别：这里直接写已加密的 passwordEnc，
-     * 不再走一次加解密，避免回滚过程中密文被重新加密一次。
-     * 目标只是「让 DataStore 回到调用 saveCredentials 之前的样子」。
-     */
-    suspend fun restoreCredentials(
-        account: String,
-        passwordEnc: String,
-        baseUrl: String,
-        remember: Boolean,
-    ) {
-        context.dataStore.edit { p ->
-            if (account.isBlank()) p.remove(Keys.account) else p[Keys.account] = account
-            if (passwordEnc.isBlank()) p.remove(Keys.passwordEnc) else p[Keys.passwordEnc] = passwordEnc
-            p[Keys.baseUrl] = baseUrl
-            p[Keys.rememberPassword] = remember
-        }
-    }
     suspend fun setPredictiveBack(value: Boolean) = context.dataStore.edit { it[Keys.predictiveBack] = value }
     suspend fun setThemeMode(value: String) = context.dataStore.edit { it[Keys.themeMode] = value }
     suspend fun setStyleMode(value: String) = context.dataStore.edit { it[Keys.styleMode] = value }
@@ -626,32 +441,6 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setAutoAlarmEnabled(value: Boolean) = context.dataStore.edit {
         it[Keys.autoAlarmEnabled] = value
-    }
-
-    /** 开关「前台服务保持教务会话」。 */
-    suspend fun setUrpHearbeatServiceEnabled(value: Boolean) = context.dataStore.edit {
-        it[Keys.urpHeartbeatServiceEnabled] = value
-    }
-
-    /** 开关梧州「后台保持登录」（60 分钟一轮：探活 + 抓成绩 + 比对通知） */
-    suspend fun setWzzyKeepAliveEnabled(value: Boolean) = context.dataStore.edit {
-        it[Keys.wzzyKeepAliveEnabled] = value
-    }
-
-    suspend fun setWzzyPollStart(value: String) = context.dataStore.edit {
-        it[Keys.wzzyPollStart] = value
-    }
-
-    suspend fun setWzzyPollEnd(value: String) = context.dataStore.edit {
-        it[Keys.wzzyPollEnd] = value
-    }
-
-    suspend fun setPollWindowStart(value: String) = context.dataStore.edit {
-        it[Keys.pollWindowStart] = value
-    }
-
-    suspend fun setPollWindowEnd(value: String) = context.dataStore.edit {
-        it[Keys.pollWindowEnd] = value
     }
 
     suspend fun setAlarmFirstTime(value: String) = context.dataStore.edit {

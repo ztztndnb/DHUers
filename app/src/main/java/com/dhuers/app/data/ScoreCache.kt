@@ -1,6 +1,8 @@
 package com.dhuers.app.data
 
 import android.content.Context
+import com.dhuers.app.data.model.ExamItem
+import com.dhuers.app.data.model.ScoreItem
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.encodeToString
@@ -139,12 +141,12 @@ class ScoreCache(context: Context) {
      * merge = false 时保持老行为（整表覆盖），给确实需要清空历史的调用点留口子。
      */
     fun saveScores(
-        items: List<UrpRepository.ScoreItem>,
+        items: List<ScoreItem>,
         source: String = "",
         merge: Boolean = true,
     ) {
         // 旧数据读不到（首次保存 / 反序列化失败）时 loadScores() 返回空表，等同于直接写本次结果
-        val rows: List<UrpRepository.ScoreItem> = if (merge) {
+        val rows: List<ScoreItem> = if (merge) {
             val (old, _) = loadScores()
             if (old.isEmpty()) {
                 items
@@ -172,10 +174,10 @@ class ScoreCache(context: Context) {
         )
     }
 
-    fun loadScores(): Pair<List<UrpRepository.ScoreItem>, Long> {
+    fun loadScores(): Pair<List<ScoreItem>, Long> {
         val s = load(KIND_SCORE)
         return s.items.map {
-            UrpRepository.ScoreItem(
+            ScoreItem(
                 course = it.course, score = it.score, credit = it.credit,
                 gpa = it.gpa, nature = it.nature, teacher = it.teacher,
                 term = it.term, code = it.code,
@@ -185,7 +187,7 @@ class ScoreCache(context: Context) {
 
     // ── 考试 DTO 互转 ────────────────────────────────────────────────────
 
-    fun saveExams(items: List<UrpRepository.ExamItem>, source: String = "") {
+    fun saveExams(items: List<ExamItem>, source: String = "") {
         save(
             KIND_EXAM,
             Snapshot(
@@ -202,10 +204,10 @@ class ScoreCache(context: Context) {
         )
     }
 
-    fun loadExams(): Pair<List<UrpRepository.ExamItem>, Long> {
+    fun loadExams(): Pair<List<ExamItem>, Long> {
         val s = load(KIND_EXAM)
         return s.items.map {
-            UrpRepository.ExamItem(
+            ExamItem(
                 course = it.course, timeText = it.timeText, place = it.place,
                 seat = it.seat, name = it.name, teacher = it.teacher,
                 startAt = it.startAt,
@@ -218,7 +220,7 @@ class ScoreCache(context: Context) {
      *
      * 只取课程名 + 成绩 + 绩点，不含抓取时间 —— 时间每次都变，带上就永远判定为不同。
      */
-    fun scoreFingerprint(items: List<UrpRepository.ScoreItem>): String =
+    fun scoreFingerprint(items: List<ScoreItem>): String =
         items.map { "${it.course}|${it.score}|${it.gpa}|${it.credit}" }
             .sorted()
             .joinToString("\n")

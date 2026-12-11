@@ -28,7 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dhuers.app.data.ScoreCache
-import com.dhuers.app.data.UrpRepository
+import com.dhuers.app.data.model.ExamItem
+import com.dhuers.app.data.model.ScoreItem
 import com.dhuers.app.data.dhu.DhuRepository
 import com.dhuers.app.data.dhu.DhuResult
 import com.dhuers.app.data.dhu.DhuSession
@@ -64,7 +65,7 @@ internal fun DhuScoreSection(
     cacheScope: String = cache?.scope ?: ScoreCache.DEFAULT_SCOPE,
 ) {
     val scope = rememberCoroutineScope()
-    var items by remember { mutableStateOf<List<UrpRepository.ScoreItem>>(emptyList()) }
+    var items by remember { mutableStateOf<List<ScoreItem>>(emptyList()) }
     var fetchedAt by remember { mutableLongStateOf(0L) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -80,7 +81,7 @@ internal fun DhuScoreSection(
         val (cached, at) = withContext(Dispatchers.IO) {
             // 读缓存前显式设置命名空间，防止外部 MainViewModel.reloadSettings() 重置共享 ScoreCache.scope
             cache?.scope = currentScope
-            cache?.loadScores() ?: (emptyList<UrpRepository.ScoreItem>() to 0L)
+            cache?.loadScores() ?: (emptyList<ScoreItem>() to 0L)
         }
         // 避免登录后刚切完 scope 并发起刷新时，异步回填把新状态覆盖掉
         if (!loading) {
@@ -324,7 +325,7 @@ internal fun DhuExamSection(
     cacheScope: String = cache?.scope ?: ScoreCache.DEFAULT_SCOPE,
 ) {
     val scope = rememberCoroutineScope()
-    var items by remember { mutableStateOf<List<UrpRepository.ExamItem>>(emptyList()) }
+    var items by remember { mutableStateOf<List<ExamItem>>(emptyList()) }
     var fetchedAt by remember { mutableLongStateOf(0L) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -336,7 +337,7 @@ internal fun DhuExamSection(
         val (cached, at) = withContext(Dispatchers.IO) {
             // 读缓存前显式设置命名空间，避免被外部配置刷新切回其他学校分区
             cache?.scope = currentScope
-            cache?.loadExams() ?: (emptyList<UrpRepository.ExamItem>() to 0L)
+            cache?.loadExams() ?: (emptyList<ExamItem>() to 0L)
         }
         if (!loading) {
             items = sortExams(cached)

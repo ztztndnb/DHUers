@@ -163,8 +163,6 @@ private val CardTopShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 fun ScheduleScreen(
     viewModel: MainViewModel,
     xuexitongModel: XuexitongViewModel,
-    /** 梧州（青果）仓库；只有金智后端才会用到，调课通知从这里取 */
-    wzzy: com.dhuers.app.data.WzzyRepository? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val xuexitong by xuexitongModel.state.collectAsStateWithLifecycle()
@@ -190,39 +188,6 @@ fun ScheduleScreen(
         if (com.dhuers.app.ui.homework.NoticeCenterResume.pending) {
             com.dhuers.app.ui.homework.NoticeCenterResume.pending = false
             showNoticeCenter = true
-        }
-    }
-    // ── 梧州调课通知
-    var lessonChanges by remember {
-        mutableStateOf<List<com.dhuers.app.data.WzzyRepository.LessonChange>>(emptyList())
-    }
-    var showLessonChanges by remember { mutableStateOf(false) }
-    var changesLoaded by remember { mutableStateOf(false) }
-    var changeReadIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    // ★ 判据跟着课表走，不跟着设置走。
-    //
-    //   原来读 settings.baseUrl：只要地址被切到梧州（比如去学习页查成绩），
-    //   天津的课表也会长出一条「调课通知」——数据是上一次梧州留下的缓存，
-    //   与眼前这张课表毫无关系。现在优先用课表自己记的来源，
-    //   老缓存没有来源才回退到设置。
-    // ★ 只认「课表自己记的来源」，不再回落到设置。
-    //
-    //   老缓存没有来源字段（升级前写的），这时如果把 settings.baseUrl 当来源，
-    //   而那个地址早被旧版本切到梧州，天津课表就又会冒出调课通知。
-    //   来源为空时先不显示，等下一次同步把来源写进去，梧州用户的入口自然回来。
-    val scheduleOrigin = state.schedule?.baseUrl.orEmpty()
-    val isWzzy = scheduleOrigin.contains("222.217.195.24") ||
-        scheduleOrigin.contains("wzzy")
-    androidx.compose.runtime.LaunchedEffect(isWzzy) {
-        val repo = wzzy ?: return@LaunchedEffect
-        if (!isWzzy) return@LaunchedEffect
-        lessonChanges = repo.cachedLessonChanges()
-        changeReadIds = repo.readChangeIds()
-        changesLoaded = true
-        // 缓存是上一次的，进页面在后台再拉一次；失败就继续用缓存
-        repo.fetchLessonChanges().onSuccess {
-            lessonChanges = it
-            changesLoaded = true
         }
     }
     var showXuexitongLogin by remember { mutableStateOf(false) }
@@ -279,23 +244,6 @@ fun ScheduleScreen(
             }
     }
 
-    /**
-     * 只留下「能在当前课表里找到同名课」的调课通知。
-     *
-     * 缓存是按学校共用一个文件的，切换过学校就会留上一所的通知。
-     * 课表换了、通知没换的情况下，胶囊还在、点开全是陌生课程 —— 这一层把它挡住。
-     * 名称比较放宽：去空格后双向包含，避免「高等数学(上)」与「高等数学」互相漏掉。
-     */
-    val visibleChanges = remember(lessonChanges, courses) {
-        fun norm(s: String) = s.replace(" ", "").replace("　", "")
-        lessonChanges.filter { ch ->
-            val n = norm(ch.course)
-            n.isNotBlank() && courses.any { c ->
-                val cn = norm(c.name)
-                cn.isNotBlank() && (cn == n || cn.contains(n) || n.contains(cn))
-            }
-        }
-    }
     val paletteMap = remember(courses) { paletteMapForCourses(courses) }
     val today = TermCalculator.today()
 
@@ -503,16 +451,6 @@ fun ScheduleScreen(
             )
             Spacer(Modifier.width(CdsSpace.sm))
             Text(term.label, fontSize = CdsType.caption, color = InkGray)
-            if (isWzzy && visibleChanges.isNotEmpty()) {
-                Spacer(Modifier.weight(1f))
-                WzzyChangeChip(
-                    count = visibleChanges.count {
-                        it.week >= displayWeek && it.key !in changeReadIds
-                    },
-                    loading = !changesLoaded,
-                    onClick = { showLessonChanges = true },
-                )
-            }
         }
         } else {
             // 排课模式下顶替问候与智能卡的窄条：把可视高度全部让给课表
@@ -646,23 +584,6 @@ fun ScheduleScreen(
                     maxPeriod = maxOf(12, periodTimes.size),
                 )
                 pendingChange = null
-            },
-        )
-    }
-
-    // ---- 梧州调课通知 ----
-    if (showLessonChanges) {
-        WzzyChangeSheet(
-            changes = visibleChanges,
-            currentWeek = displayWeek,
-            readIds = changeReadIds,
-            onRead = { key -> if (wzzy != null) changeReadIds = wzzy.markChangeRead(key) },
-            onDismiss = { showLessonChanges = false },
-            onRefresh = {
-                val repo = wzzy
-                if (repo != null) {
-                    scope.launch { repo.fetchLessonChanges().onSuccess { lessonChanges = it } }
-                }
             },
         )
     }

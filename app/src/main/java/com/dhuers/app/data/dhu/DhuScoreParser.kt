@@ -1,6 +1,6 @@
 package com.dhuers.app.data.dhu
 
-import com.dhuers.app.data.UrpRepository
+import com.dhuers.app.data.model.ScoreItem
 import org.json.JSONObject
 import java.util.Locale
 
@@ -42,11 +42,11 @@ object DhuScoreParser {
         return (0.1 * score - 5.0).coerceIn(1.0, 5.0)
     }
 
-    fun parsePersonalGradesJson(rawJson: String): List<UrpRepository.ScoreItem> {
+    fun parsePersonalGradesJson(rawJson: String): List<ScoreItem> {
         val root = JSONObject(rawJson)
         if (!root.optBoolean("success", false)) return emptyList()
         val list = root.optJSONArray("list") ?: return emptyList()
-        val out = mutableListOf<UrpRepository.ScoreItem>()
+        val out = mutableListOf<ScoreItem>()
         for (i in 0 until list.length()) {
             val termObj = list.optJSONObject(i) ?: continue
             val termName = optCleanString(termObj, "XNXQMC")
@@ -76,7 +76,7 @@ object DhuScoreParser {
                     ""
                 }
 
-                out += UrpRepository.ScoreItem(
+                out += ScoreItem(
                     course = course,
                     score = score,
                     credit = credit,

@@ -8,56 +8,42 @@ import org.junit.Test
 class QuickAppsVisibilityTest {
 
     @Test
-    fun dhuHidesPowerSeatAndNotices() {
-        val dhuUrls = listOf(
-            DHU_BASE_URL,
-            "https://jwgl.dhu.edu.cn/dhu/studenthome.jsp",
-        )
-        for (url in dhuUrls) {
-            assertFalse(QuickAppId.isVisibleFor(QuickAppId.POWER, url))
-            assertFalse(QuickAppId.isVisibleFor(QuickAppId.SEAT, url))
-            assertFalse(QuickAppId.isVisibleFor(QuickAppId.NOTICES, url))
-
-            val available = QuickAppId.availableFor(url)
-            assertFalse(QuickAppId.POWER in available)
-            assertFalse(QuickAppId.SEAT in available)
-            assertFalse(QuickAppId.NOTICES in available)
-            assertTrue(QuickAppId.TIMETABLE in available)
-            assertTrue(QuickAppId.GRADES in available)
-            assertTrue(QuickAppId.EXAMS in available)
-            assertTrue(QuickAppId.isVisibleFor(QuickAppId.friendEntry("friend_1"), url))
+    fun removedCampusEntriesAreAbsentFromAllAndDroppedBySanitize() {
+        val removed = listOf("power", "seat", "notices", "free_classroom")
+        for (id in removed) {
+            assertFalse(id in QuickAppId.ALL)
         }
-    }
+        assertTrue(QuickAppId.TIMETABLE in QuickAppId.ALL)
+        assertTrue(QuickAppId.GRADES in QuickAppId.ALL)
+        assertTrue(QuickAppId.EXAMS in QuickAppId.ALL)
+        assertTrue(QuickAppId.UJING in QuickAppId.ALL)
+        assertTrue(QuickAppId.EXPRESS in QuickAppId.ALL)
 
-    @Test
-    fun otherSchoolsKeepPowerSeatAndNoticesVisible() {
-        for (preset in SCHOOL_PRESETS.filterNot { isDhuBaseUrl(it.baseUrl) }) {
-            assertTrue(QuickAppId.isVisibleFor(QuickAppId.POWER, preset.baseUrl))
-            assertTrue(QuickAppId.isVisibleFor(QuickAppId.SEAT, preset.baseUrl))
-            assertTrue(QuickAppId.isVisibleFor(QuickAppId.NOTICES, preset.baseUrl))
-            assertEquals(QuickAppId.ALL, QuickAppId.availableFor(preset.baseUrl))
-        }
-    }
-
-    @Test
-    fun visibleForFiltersHiddenAndFallsBackToDefaultsWhenAllHidden() {
-        val mixed = listOf(
+        val legacyMixed = listOf(
             QuickAppId.TIMETABLE,
-            QuickAppId.POWER,
-            QuickAppId.SEAT,
+            "power",
+            "seat",
             QuickAppId.GRADES,
-            QuickAppId.NOTICES,
+            "notices",
+            "free_classroom",
             QuickAppId.friendEntry("alice"),
         )
         assertEquals(
             listOf(QuickAppId.TIMETABLE, QuickAppId.GRADES, QuickAppId.friendEntry("alice")),
-            QuickAppsConfig.visibleFor(mixed, DHU_BASE_URL),
+            QuickAppsConfig.sanitize(legacyMixed),
         )
 
-        val onlyHidden = listOf(QuickAppId.POWER, QuickAppId.SEAT, QuickAppId.NOTICES)
+        // 若旧配置全部都是已移除的入口，回落到默认常用应用，避免首页出现空白宫格
         assertEquals(
             QuickAppsConfig.DEFAULT_IDS,
-            QuickAppsConfig.visibleFor(onlyHidden, DHU_BASE_URL),
+            QuickAppsConfig.sanitize(removed),
         )
+
+        // 上滑工具栏允许为空，仅丢弃失效 ID
+        assertEquals(
+            listOf(QuickAppId.TIMETABLE),
+            SheetToolsConfig.sanitize(listOf("power", QuickAppId.TIMETABLE, "free_classroom")),
+        )
+        assertEquals(emptyList<String>(), SheetToolsConfig.sanitize(removed))
     }
 }

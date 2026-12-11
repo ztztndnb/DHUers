@@ -183,16 +183,11 @@ fun ProfileScreen(
                     SettingsHint(if (student == null) "暂无学生信息，完成教务同步后会自动显示" else "个人信息来自教务系统，本页仅展示当前学生身份")
                 }
                 ProfilePage.TEACHING_ACCOUNT -> {
-                    val isDhu = com.dhuers.app.data.local.isDhuBaseUrl(s.baseUrl)
                     SettingsSection {
                         SettingsValue("账号", maskAccount(s.account))
                         SettingsValue("账户状态", if (state.loggedIn) "已绑定" else "未绑定")
-                        if (isDhu) {
-                            SettingsValue("登录方式", "统一身份认证（CAS）")
-                            SettingsValue("会话凭据", if (state.loggedIn) "已加密保存" else "未登录")
-                        } else {
-                            SettingsValue("同步凭据", if (s.passwordEnc.isNotBlank()) "已加密保存" else "未保存")
-                        }
+                        SettingsValue("登录方式", "统一身份认证（CAS）")
+                        SettingsValue("会话凭据", if (state.loggedIn) "已加密保存" else "未登录")
                     }
                     SettingsHint("更换当前用户请返回个人账户退出后重新登录；学习通账户独立保存。")
                 }
@@ -312,21 +307,12 @@ fun ProfileScreen(
                     }
                 }
                 ProfilePage.TEACHING_SYNC -> {
-                    val isDhu = com.dhuers.app.data.local.isDhuBaseUrl(s.baseUrl)
-                    val isWzzy = com.dhuers.app.data.local.isWzzyBaseUrl(s.baseUrl)
                     SettingsSection {
                         SettingsValue("同步账号", maskAccount(s.account))
                         SettingsValue("数据来源", com.dhuers.app.data.local.schoolSourceLabel(s.baseUrl))
                         SettingsItem("教务系统地址", CdsIcons.Language, value = hostOf(s.baseUrl)) { editor = "url" }
                     }
-                    SettingsHint("课表通过教务账户手动导入，导入后保存在本机。")
-                    SettingsHint(
-                        when {
-                            isDhu -> "当前使用东华大学统一身份认证（CAS）会话同步，会话过期后可一键重新认证，导入后课表保存在本机。"
-                            isWzzy -> "当前适配梧州职业学院教务（金智），支持手动同步课表与调课提醒。"
-                            else -> "当前适配 URP 教务系统。登录需要输入验证码，因此不提供后台自动同步，请在需要更新时手动导入。"
-                        },
-                    )
+                    SettingsHint("当前使用东华大学统一身份认证（CAS）会话同步，会话过期后可一键重新认证，导入后课表保存在本机。")
                 }
                 ProfilePage.SERVICES -> {
                     SettingsSection {
