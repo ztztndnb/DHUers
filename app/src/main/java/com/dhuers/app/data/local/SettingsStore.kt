@@ -170,6 +170,8 @@ data class AppSettings(
     val lastUpdateCheckAt: Long = 0L,
     /** 更新清单地址（空 = 未配置）。支持自定义 JSON 或 GitHub Releases API */
     val updateManifestUrl: String = DEFAULT_UPDATE_MANIFEST,
+    /** 课程表样式配置 JSON（空串表示使用默认样式） */
+    val scheduleStyleJson: String = "",
 ) {
     fun hasTermStartFor(term: TermSpec): Boolean {
         if (termStartEpochDay <= 0) return false
@@ -192,6 +194,8 @@ data class AppSettings(
         // 东华大学最多 13 节（含晚间 10-13 节），读取时裁掉超限旧节次
         return raw.filter { it.period <= 13 }.sortedBy { it.period }
     }
+
+    fun scheduleStyle(): ScheduleStyleConfig = ScheduleStyleCodec.decode(scheduleStyleJson)
 }
 
 private val json = Json { ignoreUnknownKeys = true }
@@ -254,6 +258,7 @@ class SettingsStore(private val context: Context) {
         val skippedUpdateVersion = stringPreferencesKey("skipped_update_version")
         val lastUpdateCheckAt = longPreferencesKey("last_update_check_at")
         val updateManifestUrl = stringPreferencesKey("update_manifest_url")
+        val scheduleStyle = stringPreferencesKey("schedule_style_json")
     }
 
     val flow: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -333,6 +338,7 @@ class SettingsStore(private val context: Context) {
             skippedUpdateVersion = p[Keys.skippedUpdateVersion].orEmpty(),
             lastUpdateCheckAt = p[Keys.lastUpdateCheckAt] ?: 0L,
             updateManifestUrl = p[Keys.updateManifestUrl] ?: DEFAULT_UPDATE_MANIFEST,
+            scheduleStyleJson = p[Keys.scheduleStyle].orEmpty(),
         )
     }
 
@@ -420,6 +426,13 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setShowWeekend(value: Boolean) = context.dataStore.edit {
         it[Keys.showWeekend] = value
+    }
+
+    /** 保存课程表样式配置（若回到默认值则清除 key，保持存储精简） */
+    suspend fun setScheduleStyle(config: ScheduleStyleConfig) = context.dataStore.edit {
+        val safe = config.sanitized()
+        if (safe.isDefault()) it.remove(Keys.scheduleStyle)
+        else it[Keys.scheduleStyle] = ScheduleStyleCodec.encode(safe)
     }
 
     /** 法定节假日标注开关 */

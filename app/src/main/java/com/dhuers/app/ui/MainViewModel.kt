@@ -13,6 +13,7 @@ import com.dhuers.app.data.TermSpec
 import com.dhuers.app.data.dhu.DhuSession
 import com.dhuers.app.data.local.AppSettings
 import com.dhuers.app.data.local.DHU_BASE_URL
+import com.dhuers.app.data.local.ScheduleStyleConfig
 import com.dhuers.app.data.local.isDhuBaseUrl
 import com.dhuers.app.data.local.mergedCourses
 import com.dhuers.app.data.model.CachedSchedule
@@ -786,6 +787,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setShowWeekend(value: Boolean) {
         viewModelScope.launch {
             container.settings.setShowWeekend(value)
+            reloadSettings()
+        }
+    }
+
+    /** 更新课程表样式配置 */
+    fun setScheduleStyle(config: ScheduleStyleConfig) {
+        viewModelScope.launch {
+            container.settings.setScheduleStyle(config)
+            reloadSettings()
+        }
+    }
+
+    /** 设置或清除单门课程的自定义颜色（hex 为 null 或非法时清除） */
+    fun setCourseCustomColor(courseName: String, hex: String?) {
+        viewModelScope.launch {
+            val current = container.settings.first().scheduleStyle()
+            container.settings.setScheduleStyle(current.withCourseColor(courseName, hex))
+            reloadSettings()
+        }
+    }
+
+    /** 恢复课程表默认样式（可选保留单门课程的自定义颜色） */
+    fun resetScheduleStyle(keepCourseColors: Boolean) {
+        viewModelScope.launch {
+            val next = if (keepCourseColors) {
+                val colors = container.settings.first().scheduleStyle().courseColors
+                ScheduleStyleConfig(courseColors = colors)
+            } else {
+                ScheduleStyleConfig()
+            }
+            container.settings.setScheduleStyle(next)
             reloadSettings()
         }
     }
