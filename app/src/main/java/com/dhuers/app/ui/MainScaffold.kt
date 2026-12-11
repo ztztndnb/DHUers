@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -292,6 +293,8 @@ fun MainScaffold(viewModel: MainViewModel) {
     var showExpress by remember { mutableStateOf(false) }
     /** 作业覆盖层：使用 EmilRoute 入场 */
     var showHomework by remember { mutableStateOf(false) }
+    /** 课表样式覆盖层：使用 EmilRoute 入场 */
+    var showScheduleStyle by rememberSaveable { mutableStateOf(false) }
     var homeworkFocus by remember { mutableStateOf<String?>(null) }
     var homeworkAutoOpen by remember { mutableStateOf(false) }
     var homeworkFromNotice by remember { mutableStateOf(false) }
@@ -324,6 +327,15 @@ fun MainScaffold(viewModel: MainViewModel) {
         homeworkFromNotice = req.fromNoticeCenter
         showHomework = true
         com.dhuers.app.ui.homework.HomeworkRequest.consume()
+    }
+    // 课表页「+」菜单与设置页的「课表样式」打开请求
+    val pendingScheduleStyle by com.dhuers.app.ui.schedule.ScheduleStyleRequest.flow
+        .collectAsStateWithLifecycle(initialValue = false)
+    LaunchedEffect(pendingScheduleStyle) {
+        if (pendingScheduleStyle) {
+            showScheduleStyle = true
+            com.dhuers.app.ui.schedule.ScheduleStyleRequest.consume()
+        }
     }
     /** 从常用应用点好友快捷入口时，要直接落在那个人的课表 */
     var pendingFriendId by remember { mutableStateOf<String?>(null) }
@@ -692,6 +704,16 @@ fun MainScaffold(viewModel: MainViewModel) {
                 focusKey = homeworkFocus,
                 autoOpen = homeworkAutoOpen,
                 onBack = closeHomework,
+            )
+        }
+    }
+
+    if (showScheduleStyle) {
+        androidx.activity.compose.BackHandler(enabled = true) { showScheduleStyle = false }
+        com.dhuers.app.ui.common.EmilRoute(key = "schedule_style") {
+            com.dhuers.app.ui.schedule.ScheduleStyleOverlay(
+                viewModel = viewModel,
+                onBack = { showScheduleStyle = false },
             )
         }
     }

@@ -201,7 +201,13 @@ fun ProfileScreen(
                             divider = true,
                         ) { go(ProfilePage.HOLIDAY) }
                         SettingsItem("上课时间", CdsIcons.Schedule, divider = true) { go(ProfilePage.PERIODS) }
-                        SettingsSwitchItem("显示周末", CdsIcons.DateRange, "在课程表中显示周六 / 周日", s.showWeekend, viewModel::setShowWeekend)
+                        SettingsSwitchItem("显示周末", CdsIcons.DateRange, "在课程表中显示周六 / 周日", s.showWeekend, viewModel::setShowWeekend, divider = true)
+                        SettingsItem(
+                            "课表样式",
+                            CdsIcons.Palette,
+                            subtitle = "配色方案、卡片样式与网格布局",
+                            value = com.dhuers.app.ui.theme.palettePresetLabel(s.scheduleStyle().paletteId),
+                        ) { com.dhuers.app.ui.schedule.ScheduleStyleRequest.open() }
                     }
                     // 上课提醒从首页搬到这里：开关、三档提醒、提前分钟全都跟着过来，
                     // 首页那一整段由此空出来放常用应用。

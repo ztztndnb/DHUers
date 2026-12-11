@@ -638,6 +638,10 @@ fun ScheduleScreen(
                     )
                 }
                 PlusAction(CdsIcons.Search, "搜索课程") { showPlusSheet = false; showSearch = true }
+                PlusAction(CdsIcons.Palette, "课表样式") {
+                    showPlusSheet = false
+                    ScheduleStyleRequest.open()
+                }
                 PlusAction(CdsIcons.CalendarMonth, "切换学期 / 周次") { showPlusSheet = false; showWeekSheet = true }
                 PlusAction(CdsIcons.Refresh, "立即刷新") { showPlusSheet = false; viewModel.refresh() }
                 PlusAction(CdsIcons.Today, "回到本周") { showPlusSheet = false; viewModel.jumpToday() }
