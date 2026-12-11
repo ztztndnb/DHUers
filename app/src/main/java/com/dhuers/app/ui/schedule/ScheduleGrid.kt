@@ -24,6 +24,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,6 +51,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import com.dhuers.app.ui.theme.cds.CdsRole
 import com.dhuers.app.ui.theme.cds.CdsBrand
 import androidx.compose.ui.input.pointer.pointerInput
@@ -58,8 +60,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dhuers.app.data.local.CardBottomStyle
+import com.dhuers.app.data.local.CardSurfaceStyle
+import com.dhuers.app.data.local.GridLineStyle
+import com.dhuers.app.data.local.ScheduleStyleConfig
 import com.dhuers.app.data.model.CourseBlock
 import com.dhuers.app.data.model.PeriodTime
 import com.dhuers.app.ui.theme.BrandGreen
@@ -80,6 +87,10 @@ private val RowHeight = 64.dp
 
 /** 供排课面板把课表滚到当前草稿时段用（网格行高 + 表头高度） */
 internal val ScheduleRowHeight = RowHeight
+internal fun scheduleRowHeightFor(style: ScheduleStyleConfig): Dp =
+    style.rowHeightDp
+        .coerceIn(ScheduleStyleConfig.MIN_ROW_HEIGHT_DP, ScheduleStyleConfig.MAX_ROW_HEIGHT_DP)
+        .dp
 private val LeftColumnWidth = 58.dp
 /** 横轴（表头）行高：配合表头文字的显式 lineHeight 收紧，由原 60dp 降到 46dp */
 private val HeaderHeight = 46.dp
@@ -102,40 +113,48 @@ private fun nowMinuteOfDay(): Int {
  * 当前时刻在网格里的纵向像素位置。
  *
  * 行高是按「节次」等分的，不是按真实分钟等分，所以只能节内插值：
- *   · 落在某一节内 → 该行内按 (now - start) / (end - start) 取比例
- *   · 落在课间     → 吸附到下一节行顶（课间没有独立高度可分）
- *   · 第一节课前 / 最后一节后 → null，整条线不画
+ *   - 落在某一节内 → 该行内按 (now - start) / (end - start) 取比例
+ *   - 落在课间     → 吸附到下一节行顶（课间没有独立高度可分）
+ *   - 第一节课前 / 最后一节后 / 超出当前可见节次范围 → null，整条线不画
  */
 private fun nowLineY(
     periodTimes: List<PeriodTime>,
     rowPx: Float,
     nowMinutes: Int,
+    firstPeriod: Int = 1,
+    visibleCount: Int = periodTimes.size,
 ): Float? {
-    if (periodTimes.isEmpty() || rowPx <= 0f) return null
+    if (periodTimes.isEmpty() || rowPx <= 0f || visibleCount <= 0) return null
     val dayStart = periodTimes.first().let { it.startHour * 60 + it.startMinute }
     val dayEnd = periodTimes.last().let { it.endHour * 60 + it.endMinute }
     if (nowMinutes < dayStart || nowMinutes > dayEnd) return null
 
-    periodTimes.forEachIndexed { index, pt ->
+    var rawY: Float? = null
+    for (index in periodTimes.indices) {
+        val pt = periodTimes[index]
         val start = pt.startHour * 60 + pt.startMinute
         val end = pt.endHour * 60 + pt.endMinute
         if (nowMinutes in start..end) {
             val frac = (nowMinutes - start).toFloat() / (end - start).coerceAtLeast(1)
-            return index * rowPx + frac * rowPx
+            rawY = index * rowPx + frac * rowPx
+            break
         }
-        val next = periodTimes.getOrNull(index + 1) ?: return@forEachIndexed
+        val next = periodTimes.getOrNull(index + 1) ?: continue
         val nextStart = next.startHour * 60 + next.startMinute
         if (nowMinutes > end && nowMinutes < nextStart) {
-            return (index + 1) * rowPx
+            rawY = (index + 1) * rowPx
+            break
         }
     }
-    return null
+    val shiftedY = (rawY ?: return null) - (firstPeriod - 1) * rowPx
+    val maxY = visibleCount * rowPx
+    return shiftedY.takeIf { it in 0f..maxY }
 }
 
 /**
  * 当前时间线：只画在「今天」那一列里的横线 + 左端圆点。
  *
- * 列宽要跟 Row 里的布局对齐：左边 58dp 时间列，然后每天一条 1dp 竖线
+ * 列宽要跟 Row 里的布局对齐：左边 leftColumnWidth 时间列，然后每天一条 1dp 竖线槽
  * + 一个 weight(1f) 的日列。所以第 index 天的起点是
  *   left + index * (colW + 1dp) + 1dp
  *
@@ -149,6 +168,9 @@ private fun NowTimeLine(
     todayDay: Int,
     firstDay: Int,
     dayCount: Int,
+    leftColumnWidth: Dp = LeftColumnWidth,
+    firstPeriod: Int = 1,
+    visibleCount: Int = periodTimes.size,
     /** 只有「本周」这一页才画；好友课表翻到别的周时不画 */
     showNowLine: Boolean = true,
 ) {
@@ -163,10 +185,16 @@ private fun NowTimeLine(
             delay(20_000)
         }
     }
-    val lineY = nowLineY(periodTimes, rowPx, nowMinutes) ?: return
+    val lineY = nowLineY(
+        periodTimes = periodTimes,
+        rowPx = rowPx,
+        nowMinutes = nowMinutes,
+        firstPeriod = firstPeriod,
+        visibleCount = visibleCount,
+    ) ?: return
 
     val density = LocalDensity.current
-    val leftPx = with(density) { LeftColumnWidth.toPx() }
+    val leftPx = with(density) { leftColumnWidth.toPx() }
     val divPx = with(density) { 1.dp.toPx() }
 
     Canvas(
@@ -238,12 +266,26 @@ fun ScheduleGrid(
     holidayRestMark: Boolean = true,
     /** 被单独取消标注的日期（yyyy-MM-dd） */
     hiddenHolidays: Set<String> = emptySet(),
+    /** 非本周课程列表（置灰展示，不抢占本周课程槽位） */
+    inactiveCourses: List<CourseBlock> = emptyList(),
+    /** 课表样式配置（默认值与 v1.0.2 视觉保持一致） */
+    style: ScheduleStyleConfig = ScheduleStyleConfig(),
+    /** 可选的展示节次窗口（用于样式设置页实时预览切片） */
+    periodRange: IntRange? = null,
     modifier: Modifier = Modifier,
 ) {
     // 只由设置决定：勾选“显示周六 / 周日”就恒显示 7 列（即使当周末没课），
     // 避免列数随周次忽宽忽窄、也避免开关看起来“失灵”。
     val shownDays = if (showWeekend) 1..7 else 1..5
-    val maxPeriod = maxOf(8, weekCourses.maxOfOrNull { it.endPeriod } ?: 8)
+    val rowHeight = scheduleRowHeightFor(style)
+    val leftColumnWidth = if (style.showTimeAxis) LeftColumnWidth else 32.dp
+    val visibleRange = periodRange?.takeIf { !it.isEmpty() } ?: 1..maxOf(
+        8,
+        weekCourses.maxOfOrNull { it.endPeriod } ?: 8,
+        inactiveCourses.maxOfOrNull { it.endPeriod } ?: 8,
+    )
+    val visibleCount = visibleRange.count()
+    val firstPeriod = visibleRange.first
     val narrow = shownDays.last > 5
     val headerBg = if (IsDark) com.dhuers.app.ui.theme.TintNeutral else Color.White
     val weekendColor = BrandGreen
@@ -278,7 +320,7 @@ fun ScheduleGrid(
         ) {
             Box(
                 Modifier
-                    .width(LeftColumnWidth)
+                    .width(leftColumnWidth)
                     .fillMaxHeight(),
                 // 月份始终居中于两轴交点
                 contentAlignment = Alignment.Center,
@@ -286,18 +328,22 @@ fun ScheduleGrid(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         "${weekStart.monthValue}",
-                        fontSize = 20.sp,
-                        lineHeight = 21.sp,
+                        fontSize = if (style.showTimeAxis) 20.sp else 17.sp,
+                        lineHeight = if (style.showTimeAxis) 21.sp else 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = BrandGreen,
+                        maxLines = 1,
+                        softWrap = false,
                     )
-                    Text(
-                        MONTH_EN[weekStart.monthValue - 1],
-                        fontSize = 9.sp,
-                        lineHeight = 10.sp,
-                        letterSpacing = 1.sp,
-                        color = BrandGreen.copy(alpha = 0.65f),
-                    )
+                    if (style.showTimeAxis) {
+                        Text(
+                            MONTH_EN[weekStart.monthValue - 1],
+                            fontSize = 9.sp,
+                            lineHeight = 10.sp,
+                            letterSpacing = 1.sp,
+                            color = BrandGreen.copy(alpha = 0.65f),
+                        )
+                    }
                 }
             }
             shownDays.forEach { day ->
@@ -391,113 +437,218 @@ fun ScheduleGrid(
             }
         }
 
-        // ---- 主体：时间轴（无底色）+ 白色网格 ----
+        if (style.gridLineStyle == GridLineStyle.NONE) {
+            HorizontalDivider(thickness = 0.5.dp, color = GridLine)
+        }
+
+        // ---- 主体：时间轴（无底色）+ 网格区域 ----
+        val density = LocalDensity.current
+        val rowPx = with(density) { rowHeight.toPx() }
+        val leftPx = with(density) { leftColumnWidth.toPx() }
+        val divPx = with(density) { 1.dp.toPx() }
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(RowHeight * maxPeriod)
+                .height(rowHeight * visibleCount)
         ) {
             Row(Modifier.fillMaxSize()) {
                 Column(
                     Modifier
-                        .width(LeftColumnWidth)
+                        .width(leftColumnWidth)
                         .fillMaxHeight()
                 ) {
-                    for (p in 1..maxPeriod) {
+                    for (p in visibleRange) {
                         val pt = periodTimes.getOrNull(p - 1)
                         Box(
-                            Modifier.fillMaxWidth().height(RowHeight),
+                            Modifier.fillMaxWidth().height(rowHeight),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                // 节次号：主信息
+                            if (style.showTimeAxis) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    // 节次号：主信息
+                                    Text(
+                                        "$p",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkDark,
+                                    )
+                                    Spacer(Modifier.height(CdsSpace.hairline))
+                                    // 上课 / 下课时间紧凑排列
+                                    Text(
+                                        pt?.startText() ?: " ",
+                                        fontSize = 9.sp,
+                                        lineHeight = 10.sp,
+                                        color = InkMid,
+                                    )
+                                    Text(
+                                        pt?.endText() ?: " ",
+                                        fontSize = 9.sp,
+                                        lineHeight = 10.sp,
+                                        color = InkGray,
+                                    )
+                                }
+                            } else {
                                 Text(
                                     "$p",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = InkDark,
                                 )
-                                Spacer(Modifier.height(CdsSpace.hairline))
-                                // 上课 / 下课时间紧凑排列
-                                Text(
-                                    pt?.startText() ?: " ",
-                                    fontSize = 9.sp,
-                                    lineHeight = 10.sp,
-                                    color = InkMid,
-                                )
-                                Text(
-                                    pt?.endText() ?: " ",
-                                    fontSize = 9.sp,
-                                    lineHeight = 10.sp,
-                                    color = InkGray,
-                                )
                             }
                         }
                     }
                 }
 
-                shownDays.forEach { day ->
-                    // 竖向网格线
-                    Box(
-                        Modifier
-                            .width(1.dp)
-                            .fillMaxHeight()
-                            .background(GridLine)
-                    )
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(GridBg)
-                    ) {
-                        // 横向网格线（底层）
-                        Column(Modifier.fillMaxSize()) {
-                            repeat(maxPeriod) {
-                                Box(Modifier.fillMaxWidth().height(RowHeight)) {
-                                    HorizontalDivider(thickness = 1.dp, color = GridLine)
-                                }
-                            }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(GridBg)
+                ) {
+                    if (style.gridLineStyle == GridLineStyle.DASHED) {
+                        val days = shownDays.count().coerceAtLeast(1)
+                        val dashEffect = remember {
+                            PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
                         }
-                        // 课程卡：位置与高度严格由节次决定
-                        weekCourses
-                            .filter { it.dayOfWeek == day }
-                            .forEach { course ->
-                                val top = ((course.startPeriod - 1) * RowHeight.value).dp + 3.dp
-                                val cardHeight =
-                                    ((course.endPeriod - course.startPeriod + 1) * RowHeight.value).dp - 6.dp
-                                CourseCard(
-                                    course = course,
-                                    narrow = narrow,
-                                    paletteMap = paletteMap,
-                                    modifier = Modifier
-                                        .offset(y = top)
-                                        .height(cardHeight)
-                                        .padding(horizontal = CdsSpace.hairline),
-                                    onClick = { onCourseClick(course) },
-                                    onLongClick = { onCourseLongClick(course) },
-                                    placeholderNote = placeholderNotes[course.stableKey],
+                        val lineColor = GridLine
+                        Canvas(Modifier.fillMaxSize()) {
+                            val colW = ((size.width - days * divPx) / days).coerceAtLeast(1f)
+                            for (i in 0 until days) {
+                                val x = i * (colW + divPx) + divPx / 2f
+                                drawLine(
+                                    color = lineColor,
+                                    start = Offset(x, 0f),
+                                    end = Offset(x, size.height),
+                                    strokeWidth = divPx,
+                                    pathEffect = dashEffect,
                                 )
                             }
-                        // 排课草稿：半透明幽灵卡，压在真课程上面才看得见冲突
-                        draft?.slots?.forEachIndexed { index, slot ->
-                            if (slot.day != day) return@forEachIndexed
-                            val top = ((slot.start - 1) * RowHeight.value).dp + 3.dp
-                            val cardHeight =
-                                ((slot.end - slot.start + 1) * RowHeight.value).dp - 6.dp
-                            GhostCard(
-                                title = draft.label.ifBlank { "新建课程" },
-                                place = draft.place,
-                                day = slot.day,
-                                start = slot.start,
-                                end = slot.end,
-                                conflict = index in draft.conflictIndexes,
-                                active = index == draft.activeIndex,
-                                narrow = narrow,
-                                modifier = Modifier
-                                    .offset(y = top)
-                                    .height(cardHeight)
-                                    .padding(horizontal = CdsSpace.hairline),
-                            )
+                            for (r in 0 until visibleCount) {
+                                val y = r * rowPx + divPx / 2f
+                                drawLine(
+                                    color = lineColor,
+                                    start = Offset(0f, y),
+                                    end = Offset(size.width, y),
+                                    strokeWidth = divPx,
+                                    pathEffect = dashEffect,
+                                )
+                            }
+                        }
+                    }
+
+                    Row(Modifier.fillMaxSize()) {
+                        shownDays.forEach { day ->
+                            // 竖向网格线槽位：SOLID 画实线，DASHED/NONE 保留 1dp 透明占位，防止卡片水平跳动
+                            when (style.gridLineStyle) {
+                                GridLineStyle.SOLID -> Box(
+                                    Modifier
+                                        .width(1.dp)
+                                        .fillMaxHeight()
+                                        .background(GridLine)
+                                )
+                                GridLineStyle.DASHED, GridLineStyle.NONE -> Spacer(
+                                    Modifier
+                                        .width(1.dp)
+                                        .fillMaxHeight()
+                                )
+                            }
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            ) {
+                                // 横向网格线（底层，仅 SOLID 模式逐行绘制）
+                                if (style.gridLineStyle == GridLineStyle.SOLID) {
+                                    Column(Modifier.fillMaxSize()) {
+                                        repeat(visibleCount) {
+                                            Box(Modifier.fillMaxWidth().height(rowHeight)) {
+                                                HorizontalDivider(thickness = 1.dp, color = GridLine)
+                                            }
+                                        }
+                                    }
+                                }
+                                // 非本周课程卡（置灰渲染，位于本周课程下层）
+                                inactiveCourses
+                                    .filter {
+                                        it.dayOfWeek == day &&
+                                            it.endPeriod >= visibleRange.first &&
+                                            it.startPeriod <= visibleRange.last
+                                    }
+                                    .forEach { course ->
+                                        val clampedStart = course.startPeriod.coerceAtLeast(visibleRange.first)
+                                        val clampedEnd = course.endPeriod.coerceAtMost(visibleRange.last)
+                                        val top = ((clampedStart - firstPeriod) * rowHeight.value).dp + 3.dp
+                                        val cardHeight =
+                                            (((clampedEnd - clampedStart + 1) * rowHeight.value).dp - 6.dp)
+                                                .coerceAtLeast(18.dp)
+                                        InactiveCourseCard(
+                                            course = course,
+                                            narrow = narrow,
+                                            style = style,
+                                            modifier = Modifier
+                                                .offset(y = top)
+                                                .height(cardHeight)
+                                                .padding(horizontal = CdsSpace.hairline),
+                                            onClick = { onCourseClick(course) },
+                                            onLongClick = { onCourseLongClick(course) },
+                                        )
+                                    }
+                                // 本周课程卡：位置与高度严格由节次决定
+                                weekCourses
+                                    .filter {
+                                        it.dayOfWeek == day &&
+                                            it.endPeriod >= visibleRange.first &&
+                                            it.startPeriod <= visibleRange.last
+                                    }
+                                    .forEach { course ->
+                                        val clampedStart = course.startPeriod.coerceAtLeast(visibleRange.first)
+                                        val clampedEnd = course.endPeriod.coerceAtMost(visibleRange.last)
+                                        val top = ((clampedStart - firstPeriod) * rowHeight.value).dp + 3.dp
+                                        val cardHeight =
+                                            (((clampedEnd - clampedStart + 1) * rowHeight.value).dp - 6.dp)
+                                                .coerceAtLeast(18.dp)
+                                        CourseCard(
+                                            course = course,
+                                            narrow = narrow,
+                                            paletteMap = paletteMap,
+                                            style = style,
+                                            modifier = Modifier
+                                                .offset(y = top)
+                                                .height(cardHeight)
+                                                .padding(horizontal = CdsSpace.hairline),
+                                            onClick = { onCourseClick(course) },
+                                            onLongClick = { onCourseLongClick(course) },
+                                            placeholderNote = placeholderNotes[course.stableKey],
+                                        )
+                                    }
+                                // 排课草稿：半透明幽灵卡，压在真课程上面才看得见冲突
+                                draft?.slots?.forEachIndexed { index, slot ->
+                                    if (slot.day != day) return@forEachIndexed
+                                    if (slot.end < visibleRange.first || slot.start > visibleRange.last) {
+                                        return@forEachIndexed
+                                    }
+                                    val clampedStart = slot.start.coerceAtLeast(visibleRange.first)
+                                    val clampedEnd = slot.end.coerceAtMost(visibleRange.last)
+                                    val top = ((clampedStart - firstPeriod) * rowHeight.value).dp + 3.dp
+                                    val cardHeight =
+                                        (((clampedEnd - clampedStart + 1) * rowHeight.value).dp - 6.dp)
+                                            .coerceAtLeast(18.dp)
+                                    GhostCard(
+                                        title = draft.label.ifBlank { "新建课程" },
+                                        place = draft.place,
+                                        day = slot.day,
+                                        start = slot.start,
+                                        end = slot.end,
+                                        conflict = index in draft.conflictIndexes,
+                                        active = index == draft.activeIndex,
+                                        narrow = narrow,
+                                        modifier = Modifier
+                                            .offset(y = top)
+                                            .height(cardHeight)
+                                            .padding(horizontal = CdsSpace.hairline),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -507,31 +658,31 @@ fun ScheduleGrid(
             // 只画在「今天」那一列里，不是整行——整行横穿会把别的日子也划一道。
             NowTimeLine(
                 periodTimes = periodTimes,
-                rowPx = with(LocalDensity.current) { RowHeight.toPx() },
+                rowPx = rowPx,
                 todayDay = today?.dayOfWeek?.value ?: 0,
                 firstDay = shownDays.first,
                 dayCount = shownDays.count(),
-                showNowLine = showNowLine,
+                leftColumnWidth = leftColumnWidth,
+                firstPeriod = firstPeriod,
+                visibleCount = visibleCount,
+                showNowLine = showNowLine && style.showNowLine,
             )
 
             // 手势层：整个网格一块画布，按坐标换算成「周几 + 第几节」
             if (draft != null) {
-                val density = LocalDensity.current
-                val leftPx = with(density) { LeftColumnWidth.toPx() }
-                val rowPx = with(density) { RowHeight.toPx() }
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .pointerInput(draft, rowPx, leftPx) {
+                        .pointerInput(draft, rowPx, leftPx, visibleRange, shownDays) {
                             fun hit(pos: Offset): Pair<Int, Int>? {
                                 val x = pos.x - leftPx
                                 if (x < 0f) return null
                                 val colW = size.width - leftPx
                                 if (colW <= 0f) return null
-                                val day = (x / (colW / shownDays.count())).toInt() + 1
-                                val period = (pos.y / rowPx).toInt() + 1
+                                val day = (x / (colW / shownDays.count())).toInt() + shownDays.first
+                                val period = (pos.y / rowPx).toInt() + firstPeriod
                                 return day.coerceIn(shownDays.first, shownDays.last) to
-                                    period.coerceIn(1, maxPeriod)
+                                    period.coerceIn(visibleRange.first, visibleRange.last)
                             }
 
                             awaitEachGesture {
@@ -540,16 +691,28 @@ fun ScheduleGrid(
                                 // 命中的是不是已有草稿块？靠几何判断，不额外铺热区
                                 val y = down.position.y
                                 val draftHit = draft.slots.indexOfFirst { s ->
-                                    s.day == at.first &&
-                                        y >= ((s.start - 1) * rowPx) && y < (s.end * rowPx)
+                                    if (s.day != at.first) return@indexOfFirst false
+                                    if (s.end < visibleRange.first || s.start > visibleRange.last) {
+                                        return@indexOfFirst false
+                                    }
+                                    val startY = (s.start.coerceAtLeast(visibleRange.first) - firstPeriod) * rowPx
+                                    val endY = (s.end.coerceAtMost(visibleRange.last) - firstPeriod + 1) * rowPx
+                                    y >= startY && y < endY
                                 }
                                 val mode = when {
                                     draftHit < 0 -> ArrangeDragMode.NEW
-                                    y - (draft.slots[draftHit].start - 1) * rowPx < rowPx * 0.45f ->
-                                        ArrangeDragMode.TOP
-                                    (draft.slots[draftHit].end * rowPx) - y < rowPx * 0.45f ->
-                                        ArrangeDragMode.BOTTOM
-                                    else -> ArrangeDragMode.MOVE
+                                    else -> {
+                                        val hitSlot = draft.slots[draftHit]
+                                        val startY =
+                                            (hitSlot.start.coerceAtLeast(visibleRange.first) - firstPeriod) * rowPx
+                                        val endY =
+                                            (hitSlot.end.coerceAtMost(visibleRange.last) - firstPeriod + 1) * rowPx
+                                        when {
+                                            y - startY < rowPx * 0.45f -> ArrangeDragMode.TOP
+                                            endY - y < rowPx * 0.45f -> ArrangeDragMode.BOTTOM
+                                            else -> ArrangeDragMode.MOVE
+                                        }
+                                    }
                                 }
                                 draft.onGesture(
                                     GridGesture.Down(
@@ -570,7 +733,10 @@ fun ScheduleGrid(
                                 if (!moved) {
                                     // 只是点了一下空白格：按一下的范围当两节连堂
                                     draft.onGesture(
-                                        GridGesture.Drag(at.first, (at.second + 1).coerceAtMost(maxPeriod))
+                                        GridGesture.Drag(
+                                            at.first,
+                                            (at.second + 1).coerceAtMost(visibleRange.last),
+                                        )
                                     )
                                 }
                                 draft.onGesture(GridGesture.Up)
@@ -651,12 +817,13 @@ private fun GhostCard(
     }
 }
 
-/** 马卡龙课程卡：淡色底 + 同色系深色文字；名称顶部居中，教师/教室沉入底部浅色遮罩并居中 */
+/** 马卡龙课程卡：淡色底 + 同色系深色文字；名称顶部居中，教师/教室可沉底浅色遮罩或直排内联 */
 @Composable
 private fun CourseCard(
     course: CourseBlock,
     narrow: Boolean,
     paletteMap: Map<String, CoursePalette>,
+    style: ScheduleStyleConfig = ScheduleStyleConfig(),
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
@@ -665,25 +832,53 @@ private fun CourseCard(
 ) {
     val pal = paletteMap[course.name] ?: paletteFor(course.name)
     val isPh = placeholderNote != null
+    val shape = RoundedCornerShape(
+        style.cardCornerDp.coerceIn(ScheduleStyleConfig.MIN_CORNER_DP, ScheduleStyleConfig.MAX_CORNER_DP).dp
+    )
+    val scale = style.fontScale.coerceIn(ScheduleStyleConfig.MIN_FONT_SCALE, ScheduleStyleConfig.MAX_FONT_SCALE)
+    val alpha = style.cardAlpha.coerceIn(ScheduleStyleConfig.MIN_CARD_ALPHA, ScheduleStyleConfig.MAX_CARD_ALPHA)
+    val containerColor = pal.container.copy(alpha = alpha)
+
+    val showTeacher = style.showTeacher && course.teacher.isNotBlank()
+    val showPlace = style.showPlace && course.place.isNotBlank()
+    val hasMeta = showTeacher || showPlace
+
+    val surfaceModifier = when {
+        isPh -> Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(CdsPalette.scheduleCourseCardBgGray)
+            .border(
+                0.5.dp,
+                com.dhuers.app.ui.theme.cds.CdsBorder.hairline,
+                shape,
+            )
+        else -> when (style.cardSurface) {
+            CardSurfaceStyle.SHADOW -> Modifier
+                // CDS：双层阴影（近场硬边 + 远场弥散）
+                .then(com.dhuers.app.ui.theme.cds.CdsShadow.sm(shape))
+                .fillMaxWidth()
+                .clip(shape)
+                .background(containerColor)
+            CardSurfaceStyle.BORDER -> Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(containerColor)
+                .border(
+                    width = 1.dp,
+                    color = pal.title.copy(alpha = if (IsDark) 0.36f else 0.24f),
+                    shape = shape,
+                )
+            CardSurfaceStyle.FLAT -> Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(containerColor)
+        }
+    }
+
     Column(
         modifier
-            .then(
-                if (isPh) Modifier
-                    .clip(RoundedCornerShape(CdsRadius.courseCell))
-                    .background(CdsPalette.scheduleCourseCardBgGray)
-                    .border(
-                        0.5.dp,
-                        com.dhuers.app.ui.theme.cds.CdsBorder.hairline,
-                        RoundedCornerShape(CdsRadius.courseCell),
-                    )
-                else Modifier
-                    // CDS：课程卡用 panel 圆角 10dp + 双层阴影（近场硬边 + 远场弥散）
-                    // 原来的 1dp 单层阴影在浅色卡片上几乎看不见，双层才有体积感
-                    .then(com.dhuers.app.ui.theme.cds.CdsShadow.sm(RoundedCornerShape(CdsRadius.courseCell)))
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(CdsRadius.courseCell))
-                    .background(pal.container)
-            )
+            .then(surfaceModifier)
             // 占位格也要能点：点开详情才能撤销；长按仍是二级菜单
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
@@ -691,26 +886,31 @@ private fun CourseCard(
         Box(Modifier.fillMaxWidth()) {
             Text(
                 course.name,
-                fontSize = if (narrow) 10.sp else 12.sp,
-                lineHeight = if (narrow) 12.sp else 14.sp,
+                fontSize = ((if (narrow) 10f else 12f) * scale).sp,
+                lineHeight = ((if (narrow) 12f else 14f) * scale).sp,
                 fontWeight = FontWeight.Bold,
                 color = if (isPh) InkGray else pal.title,
-                maxLines = if (narrow) 3 else 2,
+                maxLines = if (!isPh && !hasMeta && (!style.showTeacher || !style.showPlace)) {
+                    if (narrow) 4 else 3
+                } else {
+                    if (narrow) 3 else 2
+                },
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    // 调课块原来左右各留 12dp 给右上角「调」角标让位，格子只有 ~58dp 宽，
-                    // 扣掉 24dp 就只剩一个字的宽度 —— 课程名被挤成「一竖」。
-                    // 收到 6dp：角标仍然不会压住文字，同时能放下两个字。
-                    .padding(horizontal = if (course.isOneOff && !isPh) 6.dp else 4.dp, vertical = 4.dp),
+                    // 调课块左右收至 6dp：角标不压文字，同时能放下两个字
+                    .padding(
+                        horizontal = if (course.isOneOff && !isPh) 6.dp else 4.dp,
+                        vertical = 4.dp,
+                    ),
             )
             if (course.isOneOff && !isPh) {
                 // 一次性调课 / 补课：单周课程，右上角标出来
                 Text(
                     "调",
-                    fontSize = if (narrow) 7.sp else 8.sp,
-                    lineHeight = if (narrow) 8.sp else 9.sp,
+                    fontSize = ((if (narrow) 7f else 8f) * scale).sp,
+                    lineHeight = ((if (narrow) 8f else 9f) * scale).sp,
                     fontWeight = FontWeight.Bold,
                     color = pal.title,
                     modifier = Modifier
@@ -722,9 +922,9 @@ private fun CourseCard(
                 )
             }
         }
-        Spacer(Modifier.weight(1f).heightIn(min = 2.dp))
         // 占位格：底部写「已停课」/「已调至周四 第3-4节」，替代教师教室
         if (isPh) {
+            Spacer(Modifier.weight(1f).heightIn(min = 2.dp))
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -734,8 +934,8 @@ private fun CourseCard(
             ) {
                 Text(
                     placeholderNote.orEmpty(),
-                    fontSize = if (narrow) 8.sp else 9.sp,
-                    lineHeight = if (narrow) 10.sp else 11.sp,
+                    fontSize = ((if (narrow) 8f else 9f) * scale).sp,
+                    lineHeight = ((if (narrow) 10f else 11f) * scale).sp,
                     fontWeight = FontWeight.Medium,
                     color = InkMid,
                     maxLines = 3,
@@ -743,40 +943,171 @@ private fun CourseCard(
                     textAlign = TextAlign.Center,
                 )
             }
+        } else if (hasMeta) {
+            when (style.bottomBarStyle) {
+                CardBottomStyle.FROSTED -> {
+                    Spacer(Modifier.weight(1f).heightIn(min = 2.dp))
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            // 深色模式改用黑遮罩（压暗），浅色仍用白遮罩（提亮），随卡片透明度联动微调
+                            .background(
+                                if (IsDark) Color.Black.copy(alpha = 0.32f * alpha)
+                                else Color.White.copy(alpha = 0.50f * alpha)
+                            )
+                            .padding(horizontal = CdsSpace.hairline, vertical = CdsSpace.hairline),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (showTeacher) {
+                            Text(
+                                course.teacher,
+                                fontSize = (9f * scale).sp,
+                                lineHeight = (10f * scale).sp,
+                                color = pal.body,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        if (showPlace) {
+                            Text(
+                                course.place,
+                                fontSize = ((if (narrow) 8f else 9f) * scale).sp,
+                                lineHeight = ((if (narrow) 9f else 11f) * scale).sp,
+                                color = pal.body.copy(alpha = 0.85f),
+                                maxLines = if (narrow) 3 else 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+                CardBottomStyle.INLINE -> {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 3.dp, vertical = 1.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        if (showTeacher) {
+                            Text(
+                                course.teacher,
+                                fontSize = (9f * scale).sp,
+                                lineHeight = (10f * scale).sp,
+                                color = pal.body,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        if (showPlace) {
+                            Text(
+                                course.place,
+                                fontSize = ((if (narrow) 8f else 9f) * scale).sp,
+                                lineHeight = ((if (narrow) 9f else 11f) * scale).sp,
+                                color = pal.body.copy(alpha = 0.85f),
+                                maxLines = if (narrow) 3 else 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+            }
         }
-        // 底部浅色遮罩：教师 + 教室（居中）
-        if (!isPh && (course.teacher.isNotBlank() || course.place.isNotBlank())) {
+    }
+}
+
+/** 非本周课程卡：中性低饱和置灰底 + 细描边 + 右上角「非本周」徽标，支持点击详情与长按菜单 */
+@Composable
+private fun InactiveCourseCard(
+    course: CourseBlock,
+    narrow: Boolean,
+    style: ScheduleStyleConfig = ScheduleStyleConfig(),
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
+) {
+    val shape = RoundedCornerShape(
+        style.cardCornerDp.coerceIn(ScheduleStyleConfig.MIN_CORNER_DP, ScheduleStyleConfig.MAX_CORNER_DP).dp
+    )
+    val scale = style.fontScale.coerceIn(ScheduleStyleConfig.MIN_FONT_SCALE, ScheduleStyleConfig.MAX_FONT_SCALE)
+    val bgColor = if (IsDark) {
+        com.dhuers.app.ui.theme.TintNeutral.copy(alpha = 0.72f)
+    } else {
+        com.dhuers.app.ui.theme.FillSubtle.copy(alpha = 0.88f)
+    }
+    val showTeacher = style.showTeacher && course.teacher.isNotBlank()
+    val showPlace = style.showPlace && course.place.isNotBlank()
+    val hasMeta = showTeacher || showPlace
+
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bgColor)
+            .border(0.8.dp, com.dhuers.app.ui.theme.cds.CdsBorder.hairline, shape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
+        Box(Modifier.fillMaxWidth()) {
+            Text(
+                course.name,
+                fontSize = ((if (narrow) 9.5f else 11f) * scale).sp,
+                lineHeight = ((if (narrow) 11.5f else 13f) * scale).sp,
+                fontWeight = FontWeight.SemiBold,
+                color = InkGray,
+                maxLines = if (hasMeta) 2 else if (narrow) 3 else 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 4.dp, end = 4.dp, top = 13.dp, bottom = 2.dp),
+            )
+            Text(
+                "非本周",
+                fontSize = ((if (narrow) 6.5f else 7.5f) * scale).sp,
+                lineHeight = ((if (narrow) 7.5f else 8.5f) * scale).sp,
+                fontWeight = FontWeight.Medium,
+                color = InkGray,
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = CdsSpace.hairline, top = CdsSpace.hairline)
+                    .clip(RoundedCornerShape(CdsRadius.xs))
+                    .background(InkGray.copy(alpha = if (IsDark) 0.22f else 0.14f))
+                    .padding(horizontal = 3.dp, vertical = 1.dp),
+            )
+        }
+        if (hasMeta) {
+            if (style.bottomBarStyle == CardBottomStyle.FROSTED) {
+                Spacer(Modifier.weight(1f).heightIn(min = 1.dp))
+            }
             Column(
                 Modifier
                     .fillMaxWidth()
-                    // ★ 深色适配：原来写死白遮罩 alpha 0.5，
-                    //   深色模式下课程卡是暗底，白遮罩会把浅色文字洗掉。
-                    //   深色改用黑遮罩（压暗），浅色仍用白遮罩（提亮）。
-                    .background(
-                        if (IsDark) Color.Black.copy(alpha = 0.32f)
-                        else Color.White.copy(alpha = 0.5f)
-                    )
                     .padding(horizontal = CdsSpace.hairline, vertical = CdsSpace.hairline),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                if (course.teacher.isNotBlank()) {
+                if (showTeacher) {
                     Text(
                         course.teacher,
-                        fontSize = 9.sp,
-                        lineHeight = 10.sp,
-                        color = pal.body,
+                        fontSize = (8.5f * scale).sp,
+                        lineHeight = (9.5f * scale).sp,
+                        color = InkGray.copy(alpha = 0.85f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
                     )
                 }
-                if (course.place.isNotBlank()) {
+                if (showPlace) {
                     Text(
                         course.place,
-                        fontSize = if (narrow) 8.sp else 9.sp,
-                        lineHeight = if (narrow) 9.sp else 11.sp,
-                        color = pal.body.copy(alpha = 0.85f),
-                        maxLines = if (narrow) 3 else 2,
+                        fontSize = ((if (narrow) 7.5f else 8.5f) * scale).sp,
+                        lineHeight = ((if (narrow) 8.5f else 10f) * scale).sp,
+                        color = InkGray.copy(alpha = 0.80f),
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
                     )
