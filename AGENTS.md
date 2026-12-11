@@ -1,6 +1,6 @@
 # DHUers 开发与贡献指南（AGENTS.md）
 
-> 版本：`v1.0.2`（`appVersionCode=10002`）| `applicationId` / `namespace`：`com.dhuers.app`
+> 版本：`v1.0.3`（`appVersionCode=10003`）| `applicationId` / `namespace`：`com.dhuers.app`
 > 本文档整合原 `BUILD.md`、`CONTRIBUTING.md` 与 `DEVELOPMENT.md`，面向开发者与 AI 编码代理；若与实现有出入，以源码为准。
 
 ---
