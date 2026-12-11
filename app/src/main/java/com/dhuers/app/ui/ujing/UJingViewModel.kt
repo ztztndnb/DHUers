@@ -418,6 +418,8 @@ data class UJingUiState(
     // ── 扫码 ──
     /** 当前哪个栏目请求了扫码；null 表示无请求。由 UI 消费后调用 consumeScan 清空 */
     val scanFor: UJingTab? = null,
+    /** 为 true 时，饮水扫码成功后直接启动取水而不绑定槽位 */
+    val scanWaterDirectStart: Boolean = false,
 
     // ── 通用提示 ──
     val message: String? = null,
@@ -500,37 +502,51 @@ class UJingViewModel(
 
     // ── 扫码 ──────────────────────────────────────────────────────────────
 
-    /** UI 请求扫码（饮水 / 吹风 / 洗衣都要，洗浴不需要） */
+    /** UI 请求扫码（饮水绑定 / 吹风 / 洗衣都要，洗浴不需要） */
     fun requestScan(tab: UJingTab) {
         if (!_state.value.loggedIn) {
             _state.update { it.copy(loginDialog = true) }
             return
         }
-        _state.update { it.copy(scanFor = tab, message = null) }
+        _state.update { it.copy(scanFor = tab, scanWaterDirectStart = false, message = null) }
+    }
+
+    /** 饮水机右上角「扫码取水」：扫码后直接启动该台饮水机取水，不占用/覆盖绑定槽位 */
+    fun requestWaterDirectScan() {
+        if (!_state.value.loggedIn) {
+            _state.update { it.copy(loginDialog = true) }
+            return
+        }
+        _state.update { it.copy(scanFor = UJingTab.Water, scanWaterDirectStart = true, message = null) }
     }
 
     /** UI 已处理完扫码（无论成功失败）后调用，避免重复触发 */
-    fun consumeScan() = _state.update { it.copy(scanFor = null) }
+    fun consumeScan() = _state.update { it.copy(scanFor = null, scanWaterDirectStart = false) }
 
     /**
      * 扫码结果分发。
      *
      * 三个业务对二维码的期望格式不同：
-     *   · 饮水：内容是 query 串（?cd=<设备码>&moduleId=7），也可能是纯设备码
-     *   · 吹风：机柜或子设备编号
-     *   · 洗衣：整段二维码原文交给 scanWasherCode 解析
+     *   - 饮水：内容是 query 串（?cd=<设备码>&moduleId=7），也可能是纯设备码
+     *   - 吹风：机柜或子设备编号
+     *   - 洗衣：整段二维码原文交给 scanWasherCode 解析
      */
     fun onScanResult(raw: String) {
         val text = raw.trim()
         val tab = _state.value.scanFor
-        _state.update { it.copy(scanFor = null) }
+        val directWater = _state.value.scanWaterDirectStart
+        _state.update { it.copy(scanFor = null, scanWaterDirectStart = false) }
         if (text.isBlank()) return
 
         when (tab) {
             UJingTab.Water -> {
                 val parsed = parseWaterQr(text)
                 if (parsed == null) {
-                    _state.update { it.copy(message = "这不是饮水机二维码") }
+                    if (_state.value.message.isNullOrBlank()) {
+                        _state.update { it.copy(message = "这不是饮水机二维码") }
+                    }
+                } else if (directWater) {
+                    startWater(parsed.first)
                 } else {
                     bindWaterDevice(parsed.first)
                 }
@@ -954,7 +970,7 @@ class UJingViewModel(
             _state.update { it.copy(loginDialog = true) }; return
         }
         if (cd.isBlank()) {
-            _state.update { it.copy(message = "先扫码绑定一台饮水机") }; return
+            _state.update { it.copy(message = "请先扫码绑定饮水机，或点右上角扫码取水") }; return
         }
         val reuse = if (allowReuse) {
             waterSession?.takeIf {

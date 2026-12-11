@@ -102,7 +102,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.UJingWaterSection(
             // 设备槽由扫码绑定，不再写死楼栋与机器
             Text("饮水机", fontSize = CdsType.body, fontWeight = FontWeight.SemiBold, color = InkDark)
             Spacer(Modifier.weight(1f))
-            UJingScanChip("扫码绑定") { model.requestScan(UJingTab.Water) }
+            UJingScanChip("扫码取水") { model.requestWaterDirectScan() }
         }
         Spacer(Modifier.height(CdsSpace.md))
         // 两格，空着就等扫码绑定；长按已绑的格子解除绑定
@@ -244,7 +244,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.UJingWaterSection(
 
     Spacer(Modifier.height(CdsSpace.md))
     UJingOrdersEntry(UJingTab.Water) { model.openOrders(UJingTab.Water) }
-    UJingMessage(s.message)
+    UJingMessage(s.message, onDismiss = model::clearMessage)
 }
 
 // ── 洗浴 ─────────────────────────────────────────────────────────────────
@@ -468,7 +468,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.UJingShowerSection(
     Spacer(Modifier.height(CdsSpace.sm))
     UJingOrdersEntry(UJingTab.Shower) { model.openOrders(UJingTab.Shower) }
 
-    UJingMessage(s.message)
+    UJingMessage(s.message, onDismiss = model::clearMessage)
 }
 
 @Composable
@@ -901,7 +901,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.UJingDryerSection(
     Spacer(Modifier.height(CdsSpace.sm))
     UJingOrdersEntry(UJingTab.Dryer) { model.openOrders(UJingTab.Dryer) }
 
-    UJingMessage(s.message)
+    UJingMessage(s.message, onDismiss = model::clearMessage)
 }
 
 // ── 洗衣 ─────────────────────────────────────────────────────────────────
@@ -1243,7 +1243,7 @@ internal fun androidx.compose.foundation.layout.ColumnScope.UJingWasherSection(
     Spacer(Modifier.height(CdsSpace.sm))
     UJingOrdersEntry(UJingTab.Washer) { model.openOrders(UJingTab.Washer) }
 
-    UJingMessage(s.message)
+    UJingMessage(s.message, onDismiss = model::clearMessage)
 }
 
 /** 最近一次已知位置：三家 provider 里挑最新的一条，不主动唤醒 GPS */

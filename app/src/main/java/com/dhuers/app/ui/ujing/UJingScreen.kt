@@ -91,15 +91,28 @@ fun UJingScreen(model: UJingViewModel) {
         if (raw != null) model.onScanResult(raw) else model.consumeScan()
     }
 
+    // 通用提示消息 3 秒后自动消失，避免一直滞留在页面上
+    LaunchedEffect(s.message) {
+        if (!s.message.isNullOrBlank()) {
+            kotlinx.coroutines.delay(3000)
+            model.clearMessage()
+        }
+    }
+
     // scanFor 从 null → 非 null 时触发一次扫码。
     // 相机权限由扫码页自己申请（内部有「去授权」按钮），这里不再重复弹一次。
     androidx.compose.runtime.LaunchedEffect(s.scanFor) {
         if (s.scanFor == null) return@LaunchedEffect
+        val directWater = s.scanFor == UJingTab.Water && s.scanWaterDirectStart
         scanner.launch(
             com.dhuers.app.ui.scan.ScanContract.Request(
-                title = "扫设备码",
+                title = if (directWater) "扫码取水" else "扫设备码",
                 hint = "对准设备的二维码",
-                subHint = if (UJING_WATER_ONLY) "对准饮水机上的二维码" else "饮水 / 吹风 / 洗衣 通用",
+                subHint = when {
+                    directWater -> "扫描饮水机二维码后直接启动取水"
+                    UJING_WATER_ONLY -> "对准饮水机上的二维码"
+                    else -> "饮水 / 吹风 / 洗衣 通用"
+                },
             )
         )
     }
@@ -583,7 +596,7 @@ internal fun UJingSecondaryButton(text: String, enabled: Boolean = true, onClick
 }
 
 @Composable
-internal fun UJingMessage(text: String?) {
+internal fun UJingMessage(text: String?, onDismiss: (() -> Unit)? = null) {
     if (text.isNullOrBlank()) return
     Row(
         Modifier
@@ -591,6 +604,7 @@ internal fun UJingMessage(text: String?) {
             .clip(RoundedCornerShape(CdsRadius.xl))
             .background(CardWhite).cdsTopHighlight()
             .border(0.5.dp, com.dhuers.app.ui.theme.cds.CdsBorder.hairline, RoundedCornerShape(CdsRadius.xl))
+            .then(if (onDismiss != null) Modifier.clickable(onClick = onDismiss) else Modifier)
             .padding(CdsSpace.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
