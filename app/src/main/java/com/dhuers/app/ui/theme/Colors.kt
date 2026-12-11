@@ -233,8 +233,8 @@ fun palettePresetLabel(paletteId: String): String =
 private val MACARON_HUES = listOf(350f, 20f, 45f, 80f, 130f, 165f, 195f, 220f, 250f, 280f, 310f, 330f)
 private val MORANDI_HUES = listOf(15f, 40f, 85f, 140f, 175f, 200f, 220f, 255f, 290f, 335f, 55f, 115f)
 private val VIVID_HUES = listOf(0f, 28f, 52f, 105f, 152f, 182f, 208f, 236f, 268f, 298f, 330f, 18f)
-private val OCEAN_HUES = listOf(165f, 176f, 186f, 195f, 204f, 212f, 220f, 228f, 236f, 245f, 254f, 155f)
-private val WARM_HUES = listOf(6f, 16f, 26f, 36f, 46f, 56f, 70f, 85f, 100f, 115f, 348f, 22f)
+private val OCEAN_HUES = listOf(155f, 254f, 195f, 236f, 176f, 220f, 165f, 245f, 204f, 228f, 186f, 212f)
+private val WARM_HUES = listOf(348f, 115f, 36f, 85f, 16f, 56f, 100f, 6f, 70f, 26f, 46f, 22f)
 
 private fun fixedPalette(
     h: Float,

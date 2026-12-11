@@ -66,6 +66,9 @@ import com.dhuers.app.ui.theme.IsDark
 import com.dhuers.app.ui.theme.appBackground
 import com.dhuers.app.ui.theme.cds.CdsBorder
 import com.dhuers.app.ui.theme.cds.CdsBrand
+import com.dhuers.app.ui.theme.cds.CdsButton
+import com.dhuers.app.ui.theme.cds.CdsButtonSize
+import com.dhuers.app.ui.theme.cds.CdsButtonVariant
 import com.dhuers.app.ui.theme.cds.CdsIcons
 import com.dhuers.app.ui.theme.cds.CdsRadius
 import com.dhuers.app.ui.theme.cds.CdsRole
@@ -188,11 +191,11 @@ fun ScheduleStyleOverlay(
             maxPeriod = maxOf(8, periodTimes.size),
         )
     }
-    val allPreviewCourses = remember(isSamplePreview, realCourses, sampleAll) {
-        if (isSamplePreview) sampleAll else realCourses
+    val paletteSourceCourses = remember(isSamplePreview, allMergedCourses, sampleAll) {
+        if (isSamplePreview) sampleAll else allMergedCourses
     }
-    val previewPalettes = remember(allPreviewCourses, draft, dark) {
-        paletteMapForCourses(allPreviewCourses, draft, dark)
+    val previewPalettes = remember(paletteSourceCourses, draft, dark) {
+        paletteMapForCourses(paletteSourceCourses, draft, dark)
     }
     val distinctCourseNames = remember(realCourses) {
         realCourses.map { it.name }.distinct().sorted()
@@ -374,37 +377,53 @@ fun ScheduleStyleOverlay(
                 )
             },
             text = {
-                Text(
-                    text = if (hasCustomColors) {
-                        "当前已为 ${draft.courseColors.size} 门课程设置自定义颜色，可选择保留单门课程配色或全部恢复默认。"
-                    } else {
-                        "将配色方案、卡片样式与网格布局全部恢复为默认设置。"
-                    },
-                    fontSize = CdsType.body,
-                    color = InkMid,
-                )
+                if (hasCustomColors) {
+                    Column(verticalArrangement = Arrangement.spacedBy(CdsSpace.md)) {
+                        Text(
+                            text = "当前已为 ${draft.courseColors.size} 门课程设置自定义颜色，可选择保留单门课程配色或全部恢复默认。",
+                            fontSize = CdsType.body,
+                            color = InkMid,
+                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(CdsSpace.sm),
+                        ) {
+                            CdsButton(
+                                text = "仅重置样式",
+                                onClick = {
+                                    showResetDialog = false
+                                    draft = ScheduleStyleConfig(courseColors = draft.courseColors).sanitized()
+                                    viewModel.resetScheduleStyle(keepCourseColors = true)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                size = CdsButtonSize.LG,
+                                variant = CdsButtonVariant.Secondary,
+                            )
+                            CdsButton(
+                                text = "全部恢复默认",
+                                onClick = {
+                                    showResetDialog = false
+                                    draft = ScheduleStyleConfig()
+                                    viewModel.resetScheduleStyle(keepCourseColors = false)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                size = CdsButtonSize.LG,
+                                variant = CdsButtonVariant.Danger,
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "将配色方案、卡片样式与网格布局全部恢复为默认设置。",
+                        fontSize = CdsType.body,
+                        color = InkMid,
+                    )
+                }
             },
             confirmButton = {
                 if (hasCustomColors) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(CdsSpace.xs)) {
-                        TextButton(
-                            onClick = {
-                                showResetDialog = false
-                                draft = ScheduleStyleConfig(courseColors = draft.courseColors).sanitized()
-                                viewModel.resetScheduleStyle(keepCourseColors = true)
-                            },
-                        ) {
-                            Text("仅重置样式", color = brandAccent, maxLines = 1)
-                        }
-                        TextButton(
-                            onClick = {
-                                showResetDialog = false
-                                draft = ScheduleStyleConfig()
-                                viewModel.resetScheduleStyle(keepCourseColors = false)
-                            },
-                        ) {
-                            Text("全部恢复默认", color = CdsRole.danger, maxLines = 1)
-                        }
+                    TextButton(onClick = { showResetDialog = false }) {
+                        Text("取消", color = InkMid)
                     }
                 } else {
                     TextButton(
@@ -418,9 +437,13 @@ fun ScheduleStyleOverlay(
                     }
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showResetDialog = false }) {
-                    Text("取消", color = InkMid)
+            dismissButton = if (hasCustomColors) {
+                null
+            } else {
+                {
+                    TextButton(onClick = { showResetDialog = false }) {
+                        Text("取消", color = InkMid)
+                    }
                 }
             },
         )

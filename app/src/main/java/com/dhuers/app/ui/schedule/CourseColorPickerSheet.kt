@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -158,6 +159,7 @@ fun CourseColorPickerSheet(
                             val swatchColor = remember(hex, dark) {
                                 coursePaletteFromHex(hex, dark)!!.dot
                             }
+                            val checkTint = if (swatchColor.luminance() > 0.45f) Color(0xFF18181B) else Color.White
                             val selected = currentCustomHex.equals(hex, ignoreCase = true)
                             Box(
                                 modifier = Modifier
@@ -185,7 +187,7 @@ fun CourseColorPickerSheet(
                                         Icon(
                                             imageVector = CdsIcons.Check,
                                             contentDescription = "已选中",
-                                            tint = Color.White,
+                                            tint = checkTint,
                                             modifier = Modifier.size(18.dp),
                                         )
                                     }
