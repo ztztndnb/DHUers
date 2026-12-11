@@ -46,6 +46,7 @@ import com.dhuers.app.ui.theme.InkDark
 import com.dhuers.app.ui.theme.InkGray
 import com.dhuers.app.ui.theme.InkMid
 import com.dhuers.app.ui.theme.IsDark
+import com.dhuers.app.ui.theme.CoursePalette
 import com.dhuers.app.ui.theme.paletteFor
 import com.dhuers.app.ui.common.SyncSystemBarIcons
 import com.dhuers.app.ui.common.AppAlertDialog
@@ -72,10 +73,12 @@ fun CourseActionSheet(
     onDelete: () -> Unit,
     /** 调课 / 停课：临时调整某一次课，只影响指定那一周 */
     onAdjust: () -> Unit = {},
+    palette: CoursePalette? = null,
+    onChangeColor: (() -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var confirmDelete by remember { mutableStateOf(false) }
-    val pal = paletteFor(course.name)
+    val pal = palette ?: paletteFor(course.name)
     val cardBg = if (IsDark) com.dhuers.app.ui.theme.TintNeutral else Color.White
 
     ModalBottomSheet(
@@ -154,6 +157,15 @@ fun CourseActionSheet(
                 },
                 bg = cardBg,
             ) { onAdjust() }
+
+            if (onChangeColor != null) {
+                Spacer(Modifier.height(CdsSpace.sm))
+                ActionRow(
+                    text = "修改课程颜色",
+                    icon = { Icon(CdsIcons.Palette, null, tint = InkDark, modifier = Modifier.size(18.dp)) },
+                    bg = cardBg,
+                ) { onChangeColor() }
+            }
 
             Spacer(Modifier.height(CdsSpace.sm))
 

@@ -77,6 +77,8 @@ import com.dhuers.app.ui.theme.BrandGreen
 import com.dhuers.app.ui.theme.InkDark
 import com.dhuers.app.ui.theme.InkGray
 import com.dhuers.app.ui.theme.InkMid
+import com.dhuers.app.ui.theme.CoursePalette
+import com.dhuers.app.ui.theme.IsDark
 import com.dhuers.app.ui.theme.SheetColor
 import com.dhuers.app.ui.theme.paletteFor
 import kotlinx.coroutines.Dispatchers
@@ -103,8 +105,9 @@ fun CourseMonogram(
     size: androidx.compose.ui.unit.Dp = 56.dp,
     corner: androidx.compose.ui.unit.Dp = 16.dp,
     fontSize: androidx.compose.ui.unit.TextUnit = 22.sp,
+    palette: CoursePalette? = null,
 ) {
-    val palette = remember(name) { paletteFor(name) }
+    val resolvedPalette = palette ?: remember(name, IsDark) { paletteFor(name) }
     // 先尝试「这门课是什么学科」的矢量图标（高数=计算器、英语=翻译、体育=哑铃……），
     // 学科库覆盖不到的冷门课（比如某一门校本选修）再退回首字，保证任何课名都有图标可画
     val icon = remember(name) { CourseIcons.iconFor(name) }
@@ -112,15 +115,15 @@ fun CourseMonogram(
         modifier
             .size(size)
             .clip(RoundedCornerShape(corner))
-            .background(palette.container)
-            .border(1.dp, palette.title.copy(alpha = 0.28f), RoundedCornerShape(corner)),
+            .background(resolvedPalette.container)
+            .border(1.dp, resolvedPalette.title.copy(alpha = 0.28f), RoundedCornerShape(corner)),
         contentAlignment = Alignment.Center,
     ) {
         if (icon != null) {
             Icon(
                 icon,
                 contentDescription = null,
-                tint = palette.title,
+                tint = resolvedPalette.title,
                 modifier = Modifier.size(size * 0.52f),
             )
         } else {
@@ -130,7 +133,7 @@ fun CourseMonogram(
                 fontSize = fontSize,
                 lineHeight = fontSize,
                 fontWeight = FontWeight.Bold,
-                color = palette.title,
+                color = resolvedPalette.title,
                 maxLines = 1,
             )
         }

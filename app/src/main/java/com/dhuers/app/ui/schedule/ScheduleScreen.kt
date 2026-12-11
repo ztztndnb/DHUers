@@ -94,6 +94,7 @@ import okhttp3.Request
 import java.util.concurrent.TimeUnit
 import com.dhuers.app.data.TermCalculator
 import com.dhuers.app.data.WeatherRepository
+import com.dhuers.app.data.local.ScheduleStyleConfig
 import com.dhuers.app.data.local.mergedCourses
 import com.dhuers.app.data.model.CourseBlock
 import com.dhuers.app.data.model.CourseNote
@@ -196,6 +197,8 @@ fun ScheduleScreen(
     var actionCourse by remember { mutableStateOf<CourseBlock?>(null) }
     // 调课/停课弹窗操作的对象（长按弹窗里点进来）
     var adjustingCourse by remember { mutableStateOf<CourseBlock?>(null) }
+    // 单门课改色底板操作的对象（长按菜单或详情页进入）
+    var colorPickCourse by remember { mutableStateOf<CourseBlock?>(null) }
     // 「改课表」预填：从课表异动卡把新时间/地点带进添加课程表单，用户确认后才落库
     var pendingChange by remember { mutableStateOf<com.dhuers.app.data.xuexitong.ScheduleChange?>(null) }
 
@@ -244,7 +247,10 @@ fun ScheduleScreen(
             }
     }
 
-    val paletteMap = remember(courses) { paletteMapForCourses(courses) }
+    val scheduleStyle = remember(settings.scheduleStyleJson) { settings.scheduleStyle() }
+    val paletteMap = remember(courses, scheduleStyle, IsDark) {
+        paletteMapForCourses(courses, scheduleStyle, IsDark)
+    }
     val today = TermCalculator.today()
 
     // 桌面 Widget 深链：点击 Widget 课程 → 打开对应课程详情
@@ -494,6 +500,7 @@ fun ScheduleScreen(
                     courses = courses,
                     periodTimes = periodTimes,
                     paletteMap = paletteMap,
+                    style = scheduleStyle,
                     termStart = termStart,
                     today = today,
                     draft = arrange?.let { a ->
@@ -764,6 +771,11 @@ fun ScheduleScreen(
                 actionCourse = null
                 adjustingCourse = course
             },
+            palette = paletteMap[course.name],
+            onChangeColor = {
+                actionCourse = null
+                colorPickCourse = course
+            },
         )
     }
 
@@ -777,11 +789,12 @@ fun ScheduleScreen(
         // 查看与编辑分两层：点笔记先看（大图/全文），要改再点笔进编辑器
         var noteView by remember(course.stableKey) { mutableStateOf<CourseNote?>(null) }
         val courseNotes = state.courseNotes.filter { it.course == course.name }
-        // 详情页在「查看/编辑」开着时收起：两层 BottomSheet 叠在一起，下层卡片会透上来，
+        // 详情页在「查看/编辑/改色」开着时收起：两层 BottomSheet 叠在一起，下层卡片会透上来，
         // 看起来像渲染错位；关掉上层（保存/返回）详情页会原样回来
-        if (!noteEditorOpen && noteView == null) {
+        if (!noteEditorOpen && noteView == null && colorPickCourse == null) {
             CourseDetailSheet(
                 course = course,
+                palette = paletteMap[course.name] ?: paletteFor(course.name),
                 periodTimes = periodTimes,
                 notes = courseNotes,
                 onDismiss = { detailCourse = null },
@@ -791,6 +804,7 @@ fun ScheduleScreen(
                 },
                 onOpenNote = { noteView = it },
                 onToggleNoteDone = { viewModel.setCourseNoteDone(it.id, !it.done) },
+                onChangeColor = { colorPickCourse = course },
                 onEdit = { editingCourse = course },
             )
         }
@@ -883,6 +897,17 @@ fun ScheduleScreen(
             },
         )
     }
+
+    // 单门课改色底板：实时写入 ScheduleStyleConfig.courseColors 并全局生效
+    colorPickCourse?.let { c ->
+        CourseColorPickerSheet(
+            courseName = c.name,
+            currentPalette = paletteMap[c.name] ?: paletteFor(c.name),
+            currentCustomHex = scheduleStyle.courseColors[c.name],
+            onSelectHex = { hex -> viewModel.setCourseCustomColor(c.name, hex) },
+            onDismiss = { colorPickCourse = null },
+        )
+    }
 }
 
 // ---------------------------------------------------------------- 周视图网格
@@ -894,6 +919,7 @@ private fun WeekPagerGrid(
     courses: List<CourseBlock>,
     periodTimes: List<PeriodTime>,
     paletteMap: Map<String, CoursePalette>,
+    style: ScheduleStyleConfig,
     termStart: LocalDate,
     today: LocalDate,
     draft: GridDraft? = null,
@@ -966,6 +992,15 @@ private fun WeekPagerGrid(
             }
             (wcBase + movedIn) to notes
         }
+        val display = remember(week, courses, hiddenSet, wc, style.showNonCurrentWeek) {
+            resolveWeekDisplayCourses(
+                allCourses = courses,
+                hiddenKeys = hiddenSet,
+                week = week,
+                activeCourses = wc,
+                showNonCurrentWeek = style.showNonCurrentWeek,
+            )
+        }
         val we = remember(ws) { ws.plusDays(6) }
         val dow = today.takeIf { !it.isBefore(ws) && !it.isAfter(we) }
         val listScroll = rememberScrollState()
@@ -976,9 +1011,9 @@ private fun WeekPagerGrid(
         // 它可能落在屏幕外，不滚过去用户会以为按钮点了没反应
         val draftTop = pageDraft?.slots?.getOrNull(pageDraft.activeIndex)?.start
         val density = androidx.compose.ui.platform.LocalDensity.current
-        LaunchedEffect(draftTop) {
+        LaunchedEffect(draftTop, style.rowHeightDp) {
             if (draftTop == null) return@LaunchedEffect
-            val rowPx = with(density) { ScheduleRowHeight.toPx() }
+            val rowPx = with(density) { scheduleRowHeightFor(style).toPx() }
             // 往上留一行做上下文，别把草稿卡顶到表头下面
             val target = ((draftTop - 2) * rowPx).toInt().coerceAtLeast(0)
             listScroll.animateScrollTo(target)
@@ -989,12 +1024,14 @@ private fun WeekPagerGrid(
                 .verticalScroll(listScroll)
         ) {
             ScheduleGrid(
-                weekCourses = wc,
+                weekCourses = display.active,
+                inactiveCourses = display.inactive,
                 placeholderNotes = placeholderNotes,
                 weekStart = ws,
                 today = dow,
                 periodTimes = periodTimes,
                 paletteMap = paletteMap,
+                style = style,
                 showWeekend = settings.showWeekend,
                 holidayMark = settings.holidayMark,
                 holidayRestMark = settings.holidayRestMark,
@@ -1085,12 +1122,14 @@ private fun SyncBarScrim(
 @Composable
 private fun CourseDetailSheet(
     course: CourseBlock,
+    palette: CoursePalette,
     periodTimes: List<PeriodTime>,
     notes: List<CourseNote>,
     onDismiss: () -> Unit,
     onAddNote: () -> Unit,
     onOpenNote: (CourseNote) -> Unit,
     onToggleNoteDone: (CourseNote) -> Unit,
+    onChangeColor: () -> Unit,
     /** 点右上角编辑按钮：打开课程信息编辑弹窗 */
     onEdit: () -> Unit = {},
 ) {
@@ -1109,7 +1148,16 @@ private fun CourseDetailSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // 用课程自己的配色和首字做图标：与课表网格里的色块对得上，
                 // 比所有课共用一个蓝色书本更能让人确认「点对了哪门课」
-                CourseMonogram(course.name, size = 58.dp, corner = 17.dp, fontSize = CdsType.display)
+                CourseMonogram(
+                    name = course.name,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(17.dp))
+                        .clickable { onChangeColor() },
+                    size = 58.dp,
+                    corner = 17.dp,
+                    fontSize = CdsType.display,
+                    palette = palette,
+                )
                 Spacer(Modifier.width(CdsSpace.md))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -1129,6 +1177,14 @@ private fun CourseDetailSheet(
                         color = InkMid,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = onChangeColor, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        CdsIcons.Palette,
+                        "修改课程颜色",
+                        tint = InkMid,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
                 // 编辑入口放在标题右侧：改的就是上面这几项信息，

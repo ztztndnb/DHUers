@@ -63,6 +63,7 @@ import com.dhuers.app.ui.theme.CoursePalette
 import com.dhuers.app.ui.theme.InkDark
 import com.dhuers.app.ui.theme.InkGray
 import com.dhuers.app.ui.theme.InkMid
+import com.dhuers.app.ui.theme.IsDark
 import com.dhuers.app.ui.theme.appBackground
 import com.dhuers.app.ui.theme.paletteFor
 import com.dhuers.app.ui.theme.paletteMapForCourses
@@ -197,7 +198,10 @@ fun AgendaScreen(
     // 课表页用 paletteMapForCourses（按名排序 + 贪心避开同周撞色），
     // 首页原来用 paletteFor(name)（hashCode 取模）——两套算法各算各的，
     // 同一门课在两张页面上颜色对不上。现在都走 paletteMapForCourses。
-    val paletteMap = remember(courses) { paletteMapForCourses(courses) }
+    val scheduleStyle = remember(settings.scheduleStyleJson) { settings.scheduleStyle() }
+    val paletteMap = remember(courses, scheduleStyle, IsDark) {
+        paletteMapForCourses(courses, scheduleStyle, IsDark)
+    }
     val paletteOf: (String) -> CoursePalette = remember(paletteMap) {
         { name -> paletteMap[name] ?: paletteFor(name) }
     }
