@@ -111,7 +111,7 @@ fun IdCodeScreen(vm: MainViewModel) {
 
     AggPage(
         title = "身份码",
-        subtitle = "取件时出示 · 双击条码可放大",
+        subtitle = "双击放大条码",
         action = {
             IconButton(onClick = { vm.refreshAll(force = true) }) {
                 if (state.loading) {
@@ -254,31 +254,6 @@ fun IdCodeScreen(vm: MainViewModel) {
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF1A1B23),
                                 )
-                                Spacer(Modifier.height(12.dp))
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    // 倒计时徽章：局部 collect，秒跳只重组这一小块
-                                    CountdownBadge(vm)
-                                    Box(
-                                        Modifier
-                                            .height(28.dp)
-                                            .background(
-                                                com.dhuers.app.ui.theme.cds.CdsSurface.s1,
-                                                RoundedCornerShape(50),
-                                            )
-                                            .padding(horizontal = 12.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            "单击刷新 · 双击全屏",
-                                            fontSize = 12.sp,
-                                            maxLines = 1,
-                                            color = com.dhuers.app.ui.theme.cds.CdsText.secondary,
-                                        )
-                                    }
-                                }
                             }
                         }
 
@@ -467,31 +442,6 @@ fun IdCodeScreen(vm: MainViewModel) {
                     }
                 }
             }
-        }
-    }
-}
-
-/**
- * 倒计时徽章：独立 collect MainViewModel.countdown，每秒跳动只重组这一个徽章，
- * 身份码页其余内容（条码/卡片/分段控件）零重组 —— v1.0.10「每秒掉帧一次」的第二根因修复点。
- */
-@Composable
-private fun CountdownBadge(vm: MainViewModel) {
-    val sec by vm.countdown.collectAsState()
-    sec?.let {
-        Box(
-            Modifier
-                .height(28.dp)
-                .background(com.dhuers.app.ui.theme.cds.CdsSurface.s1, RoundedCornerShape(50))
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                "服务端对齐刷新 ${it / 60}:${(it % 60).toString().padStart(2, '0')}",
-                fontSize = 12.sp,
-                maxLines = 1,
-                color = com.dhuers.app.ui.theme.cds.CdsText.secondary,
-            )
         }
     }
 }

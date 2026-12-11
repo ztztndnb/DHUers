@@ -18,8 +18,43 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+/** 单个服务商登录表单的独立输入态，避免多平台之间串手机号与验证码 */
+data class PlatformFormInput(
+    val phone: String = "",
+    val smsCode: String = "",
+    val captcha: String = "",
+)
+
+data class MineLoginForms(
+    val byPlatform: Map<Platform, PlatformFormInput> = emptyMap(),
+) {
+    fun of(platform: Platform): PlatformFormInput = byPlatform[platform] ?: PlatformFormInput()
+
+    fun withPhone(platform: Platform, raw: String): MineLoginForms {
+        val cleaned = raw.filter { it.isDigit() }.take(11)
+        return copy(byPlatform = byPlatform + (platform to of(platform).copy(phone = cleaned)))
+    }
+
+    fun withSmsCode(platform: Platform, raw: String): MineLoginForms {
+        val cleaned = raw.filter { !it.isWhitespace() }.take(8)
+        return copy(byPlatform = byPlatform + (platform to of(platform).copy(smsCode = cleaned)))
+    }
+
+    fun withCaptcha(platform: Platform, raw: String): MineLoginForms {
+        val cleaned = raw.filter { !it.isWhitespace() }.take(8)
+        return copy(byPlatform = byPlatform + (platform to of(platform).copy(captcha = cleaned)))
+    }
+
+    fun clearSmsCode(platform: Platform): MineLoginForms =
+        copy(byPlatform = byPlatform + (platform to of(platform).copy(smsCode = "")))
+
+    fun clearCaptcha(platform: Platform): MineLoginForms =
+        copy(byPlatform = byPlatform + (platform to of(platform).copy(captcha = "")))
+}
+
 data class MineUiState(
     val loginStates: Map<Platform, PlatformLoginState> = emptyMap(),
+    val forms: MineLoginForms = MineLoginForms(),
     val message: String? = null,          // 操作结果提示（Toast/内联）
     val smsSent: Boolean = false,         // 淘宝验证码已发送
     val busy: Boolean = false,
@@ -94,6 +129,18 @@ class MineViewModel (
         session.verifyAll(adapters, force = force)
     }
 
+    fun updatePhone(platform: Platform, raw: String) {
+        _state.value = _state.value.copy(forms = _state.value.forms.withPhone(platform, raw))
+    }
+
+    fun updateSmsCode(platform: Platform, raw: String) {
+        _state.value = _state.value.copy(forms = _state.value.forms.withSmsCode(platform, raw))
+    }
+
+    fun updateCaptcha(platform: Platform, raw: String) {
+        _state.value = _state.value.copy(forms = _state.value.forms.withCaptcha(platform, raw))
+    }
+
     // ---------- WebView 短信登录（拼多多，去 YYB） ----------
 
     /** WEBVIEW 登录页地址（PDD：mobile.yangkeduo.com/login.html） */
@@ -124,7 +171,12 @@ class MineViewModel (
             _state.value = _state.value.copy(busy = true, message = null)
             try {
                 adapters.getValue(Platform.TAOBAO).sendSmsCode(phone)
-                _state.value = _state.value.copy(busy = false, smsSent = true, message = "验证码已发送")
+                _state.value = _state.value.copy(
+                    busy = false,
+                    smsSent = true,
+                    forms = _state.value.forms.clearSmsCode(Platform.TAOBAO),
+                    message = "验证码已发送",
+                )
             } catch (e: Exception) {
                 _state.value = _state.value.copy(busy = false, message = "发送失败：${e.message}")
             }
@@ -154,7 +206,7 @@ class MineViewModel (
                     pddSecretKey = qr.secretKey
                     _state.value = _state.value.copy(
                         pddQrContent = qr.qrContent,
-                        pddQrHint = "打开拼多多 App 扫一扫 → 相册，选择本二维码并确认登录",
+                        pddQrHint = "打开拼多多 App 扫一扫 → 相册，选择本二维码并确认登录，登录有效期约 1 年",
                     )
                     // 轮询当前码（有效期实测 ~2 分钟；过期返回空串 → 重新 genQr）
                     val ticket = pollPddQr(qr.secretKey) ?: return@launch // 弹窗已关
@@ -421,7 +473,12 @@ class MineViewModel (
                 when (val r = adapter.smsLogin(smsPhone, smsCode)) {
                     is com.aggapp.platform.taobao.TaobaoAdapter.SmsLoginResult.Done -> {
                         session.upsert(r.cred)
-                        _state.value = _state.value.copy(busy = false, message = "淘宝登录成功")
+                        _state.value = _state.value.copy(
+                            busy = false,
+                            smsSent = false,
+                            forms = _state.value.forms.clearSmsCode(Platform.TAOBAO),
+                            message = "淘宝登录成功",
+                        )
                         refreshLoginStates()
                     }
                     is com.aggapp.platform.taobao.TaobaoAdapter.SmsLoginResult.NeedSelect -> {
@@ -455,8 +512,10 @@ class MineViewModel (
                     is com.aggapp.platform.taobao.TaobaoAdapter.SelectResult.Done -> {
                         session.upsert(r.cred)
                         _state.value = _state.value.copy(
-                            busy = false, tbAccounts = emptyList(), tbRiskUrl = null,
-                            tbWebviewCookies = emptyList(), message = "淘宝登录成功",
+                            busy = false, smsSent = false, tbAccounts = emptyList(), tbRiskUrl = null,
+                            tbWebviewCookies = emptyList(),
+                            forms = _state.value.forms.clearSmsCode(Platform.TAOBAO),
+                            message = "淘宝登录成功",
                         )
                         refreshLoginStates()
                     }
@@ -499,7 +558,9 @@ class MineViewModel (
                 session.upsert(cred)
                 AppLog.i("AggApp", "taobao risk check: completed ok unb=${cred.extra["unb"]} cookieLen=${cred.token.length}")
                 _state.value = _state.value.copy(
-                    busy = false, tbRiskUrl = null, tbWebviewCookies = emptyList(), message = "淘宝登录成功",
+                    busy = false, smsSent = false, tbRiskUrl = null, tbWebviewCookies = emptyList(),
+                    forms = _state.value.forms.clearSmsCode(Platform.TAOBAO),
+                    message = "淘宝登录成功",
                 )
                 refreshLoginStates()
             } catch (e: Exception) {
@@ -564,7 +625,9 @@ class MineViewModel (
                 val adapter = adapters.getValue(Platform.JD) as com.aggapp.platform.jd.JdAdapter
                 adapter.sendSmsWithVt(vt)
                 _state.value = _state.value.copy(
-                    busy = false, jdCaptchaUrl = null, jdSmsSent = true, message = "验证码已发送",
+                    busy = false, jdCaptchaUrl = null, jdSmsSent = true,
+                    forms = _state.value.forms.clearSmsCode(Platform.JD),
+                    message = "验证码已发送",
                 )
             } catch (e: Exception) {
                 AppLog.e("AggApp", "jd sendSms failed", e)
@@ -591,7 +654,12 @@ class MineViewModel (
                 val adapter = adapters.getValue(Platform.JD) as com.aggapp.platform.jd.JdAdapter
                 val cred = adapter.verifySmsCode(smsCode)
                 session.upsert(cred)
-                _state.value = _state.value.copy(busy = false, jdSmsSent = false, message = "京东登录成功")
+                _state.value = _state.value.copy(
+                    busy = false,
+                    jdSmsSent = false,
+                    forms = _state.value.forms.clearSmsCode(Platform.JD),
+                    message = "京东登录成功",
+                )
                 refreshLoginStates()
             } catch (e: Exception) {
                 AppLog.e("AggApp", "jd verifySms failed", e)
@@ -656,7 +724,9 @@ class MineViewModel (
                 val adapter = adapters.getValue(Platform.SF) as com.aggapp.platform.sf.SfAdapter
                 adapter.sendSmsCode(sfPhone, gt)
                 _state.value = _state.value.copy(
-                    busy = false, sfGeetestOpen = false, sfSmsSent = true, message = "验证码已发送",
+                    busy = false, sfGeetestOpen = false, sfSmsSent = true,
+                    forms = _state.value.forms.clearSmsCode(Platform.SF),
+                    message = "验证码已发送",
                 )
             } catch (e: Exception) {
                 AppLog.e("AggApp", "sf sendSms failed", e)
@@ -685,6 +755,7 @@ class MineViewModel (
                 _state.value = _state.value.copy(
                     busy = false,
                     sfSmsSent = false,
+                    forms = _state.value.forms.clearSmsCode(Platform.SF),
                     message = if (cred.extra.containsKey("staticSeg")) "顺丰登录成功（身份码已永久本地生成）"
                     else "顺丰登录成功（静态段未取到，稍后自动重试）",
                 )
@@ -762,11 +833,20 @@ class MineViewModel (
             try {
                 val adapter = adapters.getValue(Platform.RYLL) as com.aggapp.platform.ryll.RyllAdapter
                 adapter.sendSms(phone, captchaCode)
-                _state.value = _state.value.copy(busy = false, ryllSmsSent = true, message = "验证码已发送")
+                _state.value = _state.value.copy(
+                    busy = false,
+                    ryllSmsSent = true,
+                    forms = _state.value.forms.clearSmsCode(Platform.RYLL),
+                    message = "验证码已发送",
+                )
             } catch (e: Exception) {
                 AppLog.e("AggApp", "ryll sendSms failed", e)
                 // 图形码错误 → 自动换一张，清空已输图形码
-                _state.value = _state.value.copy(busy = false, message = "发送失败：${e.message}（已刷新图形码）")
+                _state.value = _state.value.copy(
+                    busy = false,
+                    forms = _state.value.forms.clearCaptcha(Platform.RYLL),
+                    message = "发送失败：${e.message}（已刷新图形码）",
+                )
                 ryllFetchVcode()
             }
         }
@@ -787,6 +867,7 @@ class MineViewModel (
                 _state.value = _state.value.copy(
                     busy = false,
                     ryllSmsSent = false,
+                    forms = _state.value.forms.clearSmsCode(Platform.RYLL).clearCaptcha(Platform.RYLL),
                     message = if (cred.extra.containsKey("pin")) "如意邻里登录成功（静态码已本地缓存）"
                     else "如意邻里登录成功",
                 )

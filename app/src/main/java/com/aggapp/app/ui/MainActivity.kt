@@ -1,12 +1,10 @@
 package com.aggapp.app.ui
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,24 +15,25 @@ import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
 import com.aggapp.app.di.AppGraph
 import com.aggapp.app.ui.theme.AggTheme
 import com.aggapp.app.update.AppUpdateEffect
+import com.aggapp.core.model.Platform
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.dhuers.app.ui.common.EmilRoute
 import com.dhuers.app.ui.common.GlassTabBar
 import com.dhuers.app.ui.common.SyncSystemBarIcons
 import com.dhuers.app.ui.theme.cds.CdsSpace
@@ -83,17 +82,40 @@ fun AggScaffold(
     initialTab: Int = 1,
 ) {
     var tab by remember { mutableStateOf(initialTab) }
+    var platformLoginOpen by rememberSaveable { mutableStateOf(false) }
+    var platformLoginInitial by rememberSaveable { mutableStateOf(Platform.TAOBAO.name) }
     val backdrop = rememberLayerBackdrop()
+    val context = LocalContext.current
     val mainVm: MainViewModel = viewModel(factory = AppGraph.mainFactory())
+    val mineVm: MineViewModel = viewModel(factory = AppGraph.mineFactory())
+    val mineState by mineVm.state.collectAsState()
 
-    // 三个页面下按返回都退出整个界面，而不是回上一个 tab
-    androidx.activity.compose.BackHandler(enabled = true) { onExit() }
+    // 统一在宿主消费 MineViewModel 的 Toast 提示，避免主页与平台登录子页重复弹出
+    LaunchedEffect(mineState.message) {
+        mineState.message?.let {
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+            mineVm.consumeMessage()
+        }
+    }
+
+    // 三个主页面下按返回退出整个快递界面；二级「平台登录」页由其内部 BackHandler 接管退回「我的」
+    androidx.activity.compose.BackHandler(enabled = !platformLoginOpen) { onExit() }
 
     Box(Modifier.fillMaxSize().background(CdsSurface.s0)) {
         Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
             when (tab) {
                 0 -> IdCodeScreen(mainVm)
-                2 -> MineScreen()
+                2 -> MineScreen(
+                    vm = mineVm,
+                    onOpenPlatformLogin = { target ->
+                        val fallback = Platform.entries
+                            .firstOrNull { it.enabled && mineState.loginStates[it]?.loggedIn != true }
+                            ?: Platform.entries.firstOrNull { it.enabled }
+                            ?: Platform.TAOBAO
+                        platformLoginInitial = (target ?: fallback).name
+                        platformLoginOpen = true
+                    },
+                )
                 else -> ExpressScreen(
                     onOpenPlatformCode = { platform ->
                         // 点包裹上的平台标识 → 切到身份码并选中该平台
@@ -115,5 +137,17 @@ fun AggScaffold(
                 .navigationBarsPadding()
                 .padding(bottom = CdsSpace.sm),
         )
+
+        if (platformLoginOpen) {
+            androidx.activity.compose.BackHandler(enabled = true) { platformLoginOpen = false }
+            EmilRoute(key = "agg_platform_login") {
+                PlatformLoginScreen(
+                    vm = mineVm,
+                    initialPlatform = Platform.entries.firstOrNull { it.name == platformLoginInitial }
+                        ?: Platform.TAOBAO,
+                    onBack = { platformLoginOpen = false },
+                )
+            }
+        }
     }
 }

@@ -97,14 +97,11 @@ fun PddQrLoginDialog(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("拼多多 · 扫码登录", style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = onDismiss) { Text("关闭") }
-            }
             Text(
                 state.pddQrHint ?: "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             Spacer(Modifier.height(12.dp))
             // 进入二次验证（短信/答题）后不再显示登录二维码，聚焦验证操作
