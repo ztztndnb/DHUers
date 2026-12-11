@@ -1,7 +1,7 @@
 {
-  "version": "1.0.1",
-  "title": "DHUers 1.0.1",
-  "notes": "优化了一些功能",
-  "url": "https://github.com/ztztndnb/DHUers/releases/download/v1.0.1/DHUers-1.0.1-release.apk",
+  "version": "1.0.2",
+  "title": "DHUers 1.0.2",
+  "notes": "修复初始界面异常跳转问题，保证东华大学教务相关功能在后续版本被唯一支持",
+  "url": "https://github.com/ztztndnb/DHUers/releases/download/v1.0.2/DHUers-1.0.2-release.apk",
   "page": "https://github.com/ztztndnb/DHUers/releases"
 }
